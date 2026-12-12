@@ -246,9 +246,10 @@ lintMarkdown(markdown, rules, false, {
 | `no-half-width-punctuation` | 中文语境下应使用全角标点符号 | 否 | 是 |
 | `require-trailing-spaces` | 软换行前需要两个空格 | 否 | 是 |
 | `space-around-link` | 链接与正文之间需要空格 | 否 | 是 |
+| `space-around-inline-code` | 行内代码与正文之间需要空格 | 否 | 是 |
 | `no-multiple-blank-lines` | 连续空白行最多保留一行 | 否 | 是 |
 
-`require-trailing-spaces`、`space-around-link` 和 `no-multiple-blank-lines` 默认关闭。
+`require-trailing-spaces`、`space-around-link`、`space-around-inline-code` 和 `no-multiple-blank-lines` 默认关闭。
 CLI 用户可以在项目根目录的 `.lintmdrc` 中启用这些规则：
 
 | 规则级别 | 含义 |
@@ -264,6 +265,7 @@ CLI 用户可以在项目根目录的 `.lintmdrc` 中启用这些规则：
   "rules": {
     "require-trailing-spaces": 2,
     "space-around-link": 2,
+    "space-around-inline-code": 2,
     "no-multiple-blank-lines": 2
   }
 }
@@ -281,6 +283,7 @@ const result = fixMarkdown(markdown, {
   rules: {
     'require-trailing-spaces': RULE_SEVERITY.ERROR,
     'space-around-link': RULE_SEVERITY.ERROR,
+    'space-around-inline-code': RULE_SEVERITY.ERROR,
     'no-multiple-blank-lines': RULE_SEVERITY.ERROR
   }
 });
@@ -295,6 +298,14 @@ console.log(result.fixedResult.result);
 
 `space-around-link` 处理普通链接、自动链接和引用链接。它不处理独立图片。
 全角标点、其他 Unicode 标点、已有空白和块边界不需要空格。连续链接之间只添加一个空格。
+
+`space-around-inline-code` 会在行内代码与正文之间补空格。它会展开 `strong` / `emphasis` / `delete` 的透明边界，只在正文侧插入空格，不会插入到 `**` / `*` / `~~` 内部。
+全角标点、常见半角标点、已有空白和块边界不需要空格。连续行内代码之间只添加一个空格。
+
+示例 / Examples:
+
+- `使用\`foo\`函数` -> `使用 \`foo\` 函数`
+- ``调用**`foo`**方法`` -> ``调用 **`foo`** 方法``
 
 `no-multiple-blank-lines` 将连续空白行修复为一个空白行。
 它删除文档开头的空白行。它保留文档末尾的一个换行。

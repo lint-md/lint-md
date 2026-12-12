@@ -33,4 +33,28 @@ describe('test no-space-in-link', () => {
     expect(fixedResult?.result).toStrictEqual('only recalculate with [`hotReload` enabled](../../config/theme/basic.md#hotreload)');
     expect(lintResult.reports.length).toStrictEqual(0);
   });
+
+  test.each([
+    ['HTML entities', '[ A &amp; B ](https://example.com)', '[A &amp; B](https://example.com)'],
+    ['escaped Markdown', '[ A \\*B\\* ](https://example.com)', '[A \\*B\\*](https://example.com)'],
+    ['reference links', '[ 链接 ][ref]\n\n[ref]: https://example.com', '[链接][ref]\n\n[ref]: https://example.com'],
+    ['nested formatting', '[** 粗体 **](https://example.com)', '[**粗体**](https://example.com)'],
+    ['MDX expressions', '[ {name} ](https://example.com)', '[{name}](https://example.com)']
+  ])('preserves source syntax for %s', (_name, md, expected) => {
+    const { fixedResult } = fixer(md);
+    expect(fixedResult?.result).toBe(expected);
+
+    const secondPass = fixer(fixedResult!.result);
+    expect(secondPass.lintResult.reports).toHaveLength(0);
+  });
+
+  test.each([
+    '[&nbsp;A](https://example.com)',
+    '[&#32;A](https://example.com)',
+    '[A\n](https://example.com)'
+  ])('keeps non-literal boundary whitespace in %s', (md) => {
+    const { fixedResult, lintResult } = fixer(md);
+    expect(fixedResult?.result).toBe(md);
+    expect(lintResult.reports).toHaveLength(0);
+  });
 });

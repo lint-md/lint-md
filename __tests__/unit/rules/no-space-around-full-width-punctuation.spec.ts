@@ -87,7 +87,13 @@ describe('test no-space-around-full-width-punctuation', () => {
   test.each([
     ['shortcut reference label', '[中文 ， 世界]\n\n[中文 ， 世界]: https://example.com'],
     ['collapsed reference label', '[中文 ， 世界][]\n\n[中文 ， 世界]: https://example.com'],
-    ['reference definition', '[中文 ， 世界]: https://example.com']
+    ['reference definition', '[中文 ， 世界]: https://example.com'],
+    ['unresolved shortcut reference', '[中文 ， 世界]'],
+    ['unresolved collapsed reference', '[中文 ， 世界][]'],
+    ['unresolved full reference label', '[中文 ， 世界][a ， b]'],
+    ['image shortcut reference', '![中文 ， 世界]\n\n[中文 ， 世界]: https://example.com/image.png'],
+    ['image collapsed reference', '![中文 ， 世界][]\n\n[中文 ， 世界]: https://example.com/image.png'],
+    ['shortcut with nested emphasis', '[*中文 ， 世界*]\n\n[*中文 ， 世界*]: https://example.com']
   ])('does not change reference identifiers: %s', (_name, input) => {
     const { fixedResult, lintResult } = fix(input);
 
@@ -102,11 +108,20 @@ describe('test no-space-around-full-width-punctuation', () => {
     expect(fixedResult?.result).toBe('[中文，世界][label]\n\n[label]: https://example.com');
   });
 
+  test('fixes full reference text but preserves a punctuation label', () => {
+    const input = '[中文 ， 世界][a ， b]\n\n[a ， b]: https://example.com';
+    const { fixedResult } = fix(input);
+
+    expect(fixedResult?.result).toBe('[中文，世界][a ， b]\n\n[a ， b]: https://example.com');
+  });
+
   test.each([
     ['strong closer would become valid', '**中文， **'],
+    ['single emphasis closer would become valid', '*中文， *'],
     ['strikethrough closer would become valid', '~~删除， ~~'],
     ['emphasis closer would become valid', '_中文， _'],
-    ['strong opener would become valid', '中文 ** ，后续**']
+    ['strong opener would become valid', '中文 ** ，后续**'],
+    ['emphasis opener would become valid', '中文 _ ，后续_']
   ])('does not change delimiter semantics: %s', (_name, input) => {
     const { fixedResult, lintResult } = fix(input);
 
@@ -118,6 +133,19 @@ describe('test no-space-around-full-width-punctuation', () => {
     expect(fix('中文 **粗体** ，下一句').fixedResult?.result).toBe('中文 **粗体**，下一句');
     expect(fix('中文， **粗体**').fixedResult?.result).toBe('中文，**粗体**');
     expect(fix('中文 _强调_ ，下一句').fixedResult?.result).toBe('中文 _强调_，下一句');
+    // `**中文，**后续` stays literal text, so removing the space is safe.
+    expect(fix('**中文， **后续').fixedResult?.result).toBe('**中文，**后续');
+  });
+
+  test.each([
+    ['bare autolink keeps the space that terminates its URL', '访问 https://example.com/path ，了解详情', '访问 https://example.com/path ，了解详情'],
+    ['unterminated angle autolink keeps its terminating space', '<https://example.com/中文 ， 世界>', '<https://example.com/中文 ，世界>'],
+    ['space after an earlier space still applies after a bare autolink', 'https://example.com 后续 ，世界', 'https://example.com 后续，世界'],
+    ['angle autolink punctuation spacing still applies', '<https://example.com> ，下一句', '<https://example.com>，下一句']
+  ])('autolink boundaries: %s', (_name, input, expected) => {
+    const { fixedResult } = fix(input);
+
+    expect(fixedResult?.result).toBe(expected);
   });
 
   test('is idempotent', () => {

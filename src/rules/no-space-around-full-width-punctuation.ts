@@ -39,8 +39,60 @@ const createPunctuationSet = (options: Record<string, any>): Set<string> => {
 };
 
 const isUnsafeReference = (node: PositionedMarkdownNode): boolean => {
-  return node.type === 'linkReference'
+  return (node.type === 'linkReference' || node.type === 'imageReference')
     && UNSAFE_REFERENCE_TYPES.has(node.referenceType);
+};
+
+/**
+ * A bare autolink (`https://example.com/path`, `www.example.com`) ends at
+ * the first whitespace after it. Deleting that whitespace would extend the
+ * URL into the following text, so the text node right after a bare autolink
+ * keeps its first candidate space. Angle autolinks (`<...>`) and inline /
+ * reference links end with `>`, `)` or `]`, so following text is unaffected.
+ */
+const isBareAutolink = (
+  node: PositionedMarkdownNode,
+  sourceText: string
+): boolean => {
+  const segment = sourceText.slice(
+    node.position.start.offset,
+    node.position.end.offset
+  );
+  return segment.length > 0
+    && !segment.startsWith('<')
+    && !segment.startsWith('[')
+    && !segment.endsWith('>')
+    && !segment.endsWith(')')
+    && !segment.endsWith(']');
+};
+
+const collectBareAutolinkTextRanges = (
+  ast: PositionedMarkdownNode,
+  sourceText: string
+): Set<string> => {
+  const ranges = new Set<string>();
+
+  traverseMarkdown(ast, {
+    enter(node) {
+      const children = 'children' in node
+        && Array.isArray((node as { children?: unknown }).children)
+        ? (node as { children: PositionedMarkdownNode[] }).children
+        : [];
+
+      children.forEach((child, index) => {
+        const next = children[index + 1];
+        if (child.type === 'link'
+          && next?.type === 'text'
+          && isBareAutolink(child, sourceText)) {
+          ranges.add(
+            `${next.position.start.offset}:${next.position.end.offset}`
+          );
+        }
+      });
+    }
+  });
+
+  return ranges;
 };
 
 /**
@@ -141,6 +193,10 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
   create: (context) => {
     const punctuation = createPunctuationSet(context.options);
     const protectedTextRanges = collectProtectedTextRanges(context.ast);
+    const bareAutolinkTextRanges = collectBareAutolinkTextRanges(
+      context.ast,
+      context.sourceCode.text
+    );
 
     const reportRange = (range: TextRange) => {
       context.report({
@@ -190,13 +246,25 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
 
     return {
       text: (node: PositionedTextNode) => {
-        if (protectedTextRanges.has(
-          `${node.position.start.offset}:${node.position.end.offset}`
-        )) {
+        const nodeRange = `${node.position.start.offset}:${node.position.end.offset}`;
+        if (protectedTextRanges.has(nodeRange)) {
           return;
         }
 
         const { value } = node;
+        const afterBareAutolink = bareAutolinkTextRanges.has(nodeRange);
+        let skippedAutolinkRun = false;
+
+        // A `[...]` span in plain text that the parser did not resolve to a
+        // link may still be an (unresolved) shortcut / collapsed / full
+        // reference label, so spaces inside brackets are left untouched.
+        const bracketSpans = Array.from(
+          value.matchAll(/\[[^\[\]]*\]/g),
+          match => [match.index, match.index + match[0].length] as const
+        );
+        const insideBrackets = (index: number): boolean => {
+          return bracketSpans.some(([start, end]) => index >= start && index < end);
+        };
 
         for (let index = 0; index < value.length;) {
           if (value[index] !== ' ') {
@@ -209,10 +277,25 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
             runEnd++;
           }
 
+          if (insideBrackets(index)) {
+            index = runEnd;
+            continue;
+          }
+
           const previous = index > 0 ? value[index - 1] : undefined;
           const next = runEnd < value.length ? value[runEnd] : undefined;
           const adjacentToPunctuation = (previous !== undefined && punctuation.has(previous))
             || (next !== undefined && punctuation.has(next));
+
+          if (adjacentToPunctuation
+            && afterBareAutolink
+            && !skippedAutolinkRun
+            && !value.slice(0, index).includes(' ')) {
+            // First space after a bare autolink terminates its URL.
+            skippedAutolinkRun = true;
+            index = runEnd;
+            continue;
+          }
 
           if (!adjacentToPunctuation) {
             index = runEnd;

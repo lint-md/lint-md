@@ -258,14 +258,15 @@ CLI 用户可以在项目根目录的 `.lintmdrc` 中启用这些规则：
 | `1` | 生成警告 |
 | `2` | 生成错误 |
 
-下面的示例将三条规则设置为错误级别：
+下面的示例将四条规则设置为错误级别：
 
 ```json
 {
   "rules": {
     "require-trailing-spaces": 2,
     "space-around-link": 2,
-    "no-multiple-blank-lines": 2
+    "no-multiple-blank-lines": 2,
+    "no-space-around-full-width-punctuation": 2
   }
 }
 ```
@@ -282,7 +283,8 @@ const result = fixMarkdown(markdown, {
   rules: {
     'require-trailing-spaces': RULE_SEVERITY.ERROR,
     'space-around-link': RULE_SEVERITY.ERROR,
-    'no-multiple-blank-lines': RULE_SEVERITY.ERROR
+    'no-multiple-blank-lines': RULE_SEVERITY.ERROR,
+    'no-space-around-full-width-punctuation': RULE_SEVERITY.ERROR
   }
 });
 
@@ -307,7 +309,7 @@ console.log(result.fixedResult.result);
 `include` 和 `exclude` 都是字符集合：字符串会按字符拆分，因此 `{ include: ['“', '”', '「', '」', '—'] }`
 可以追加破折号或全角引号，`{ include: ['——'] }` 等同于只追加 `—` 字符；通过 `exclude` 可以移除默认标点。
 该规则只删除字面空格，不修改转义字符、HTML 实体、代码、链接地址、HTML 或 MDX 属性/表达式，并保留硬换行与容器前缀。
-它不会改动 shortcut / collapsed 引用链接的标签，也不会在删除空格会改变 `*`、`_`、`~` 强调语义时执行修复。
+它不会改动 shortcut / collapsed 引用链接的标签，也不会在删除空格会改变 `*`、`_`、`~` 强调语义时执行修复。未解析的 `[...]` 引用样式文本、以及紧跟裸自动链接（例如 `https://example.com/path ，后续`）的首个空格同样不会被删除，以免改变标识符或链接地址。
 
 欢迎大家提交需求，或者提交 PR 新增规则。
 

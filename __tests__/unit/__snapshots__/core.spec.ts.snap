@@ -78,7 +78,7 @@ right \`const a = 1\` 你好
 
 # 链接标题有多余的空格
 
-[JavaScript 高级程序设计，**前端**](https://book.douban.com/subject/10546125)
+[JavaScript 高级程序设计， **前端**](https://book.douban.com/subject/10546125)
 
 
 # 特殊字符
@@ -98,10 +98,5 @@ JavaScript 错误，一般来自用户的代码。
 # 使用标准省略号
 
 hello world……
-
-
-# 全角标点前后不允许多余空格
-
-你好，世界。请参考（附录 A）。
 "
 `;

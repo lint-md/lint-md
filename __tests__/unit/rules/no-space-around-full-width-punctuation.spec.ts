@@ -84,6 +84,42 @@ describe('test no-space-around-full-width-punctuation', () => {
     expect(fixedResult?.result).toBe(expected);
   });
 
+  test.each([
+    ['shortcut reference label', '[中文 ， 世界]\n\n[中文 ， 世界]: https://example.com'],
+    ['collapsed reference label', '[中文 ， 世界][]\n\n[中文 ， 世界]: https://example.com'],
+    ['reference definition', '[中文 ， 世界]: https://example.com']
+  ])('does not change reference identifiers: %s', (_name, input) => {
+    const { fixedResult, lintResult } = fix(input);
+
+    expect(lintResult.reports).toHaveLength(0);
+    expect(fixedResult?.result).toBe(input);
+  });
+
+  test('fixes full reference text and keeps the reference target', () => {
+    const input = '[中文 ， 世界][label]\n\n[label]: https://example.com';
+    const { fixedResult } = fix(input);
+
+    expect(fixedResult?.result).toBe('[中文，世界][label]\n\n[label]: https://example.com');
+  });
+
+  test.each([
+    ['strong closer would become valid', '**中文， **'],
+    ['strikethrough closer would become valid', '~~删除， ~~'],
+    ['emphasis closer would become valid', '_中文， _'],
+    ['strong opener would become valid', '中文 ** ，后续**']
+  ])('does not change delimiter semantics: %s', (_name, input) => {
+    const { fixedResult, lintResult } = fix(input);
+
+    expect(lintResult.reports).toHaveLength(0);
+    expect(fixedResult?.result).toBe(input);
+  });
+
+  test('still removes spaces next to delimiters when parsing is unchanged', () => {
+    expect(fix('中文 **粗体** ，下一句').fixedResult?.result).toBe('中文 **粗体**，下一句');
+    expect(fix('中文， **粗体**').fixedResult?.result).toBe('中文，**粗体**');
+    expect(fix('中文 _强调_ ，下一句').fixedResult?.result).toBe('中文 _强调_，下一句');
+  });
+
   test('is idempotent', () => {
     const first = fix('中文 **粗体** ，下一句 。');
     expect(first.fixedResult?.result).toBe('中文 **粗体**，下一句。');
@@ -93,8 +129,17 @@ describe('test no-space-around-full-width-punctuation', () => {
     expect(second.fixedResult?.result).toBe(first.fixedResult!.result);
   });
 
-  test('default severity is error and the rule is registered by default', () => {
+  test('is off by default', () => {
     const result = lintMarkdown('你好 ， 世界 。');
+
+    expect(result.diagnostics).toHaveLength(0);
+    expect(result.fixedResult?.result).toBe('你好 ， 世界 。');
+  });
+
+  test('explicit configuration enables the rule as an error', () => {
+    const result = lintMarkdown('你好 ， 世界 。', {
+      'no-space-around-full-width-punctuation': RULE_SEVERITY.ERROR
+    });
 
     expect(result.diagnostics).toHaveLength(3);
     expect(result.diagnostics.every(
@@ -109,7 +154,7 @@ describe('test no-space-around-full-width-punctuation', () => {
   test('include adds special punctuation', () => {
     const config: LintMdRuleWithOptions = {
       rule: noSpaceAroundFullWidthPunctuation,
-      options: { include: ['“', '”', '「', '」', '——'] }
+      options: { include: ['“', '”', '「', '」', '—'] }
     };
     const result = lintMarkdownInternal(
       '中文 “ 引号 ” 「 书名 」 —— 破折号',
@@ -118,6 +163,16 @@ describe('test no-space-around-full-width-punctuation', () => {
     );
 
     expect(result.fixedResult?.result).toBe('中文“引号”「书名」——破折号');
+  });
+
+  test('include is a character set, so a sequence enables each character', () => {
+    const config: LintMdRuleWithOptions = {
+      rule: noSpaceAroundFullWidthPunctuation,
+      options: { include: ['——'] }
+    };
+    const result = lintMarkdownInternal('中文 — 破折号', [config], true);
+
+    expect(result.fixedResult?.result).toBe('中文—破折号');
   });
 
   test('special punctuation is not enabled by default', () => {
@@ -154,7 +209,11 @@ describe('test no-space-around-full-width-punctuation', () => {
       'export const x = "你好 ， 世界"\n\n你好，世界'
     ]
   ])('MDX: %s', (_name, input, expected) => {
-    const result = fixMdx(input);
+    const result = fixMdx(input, {
+      rules: {
+        'no-space-around-full-width-punctuation': RULE_SEVERITY.ERROR
+      }
+    });
 
     expect(result.executionErrors).toHaveLength(0);
     expect(result.fixedResult?.result).toBe(expected);

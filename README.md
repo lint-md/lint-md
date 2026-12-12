@@ -223,7 +223,7 @@ lintMarkdown(markdown, rules, false, {
 
 ## 📏 书写规则列表
 
-目前内置 20 个规则，覆盖大部分的中文规则。
+目前内置 21 个规则，覆盖大部分的中文规则。
 
 | 规则名 | 说明 | 可配置 | 可修复 |
 | --- | --- | --- | --- |
@@ -244,6 +244,7 @@ lintMarkdown(markdown, rules, false, {
 | `no-space-in-inline-code` | 行内代码内容前后不能有空格 | 否 | 是 |
 | `no-long-code` | 代码块行长度不能超过限制 | 是 | 否 |
 | `no-half-width-punctuation` | 中文语境下应使用全角标点符号 | 否 | 是 |
+| `no-space-around-full-width-punctuation` | 全角标点前后不应有空格 | 是 | 是 |
 | `require-trailing-spaces` | 软换行前需要两个空格 | 否 | 是 |
 | `space-around-link` | 链接与正文之间需要空格 | 否 | 是 |
 | `no-multiple-blank-lines` | 连续空白行最多保留一行 | 否 | 是 |
@@ -299,6 +300,12 @@ console.log(result.fixedResult.result);
 `no-multiple-blank-lines` 将连续空白行修复为一个空白行。
 它删除文档开头的空白行。它保留文档末尾的一个换行。
 空格和 Tab 组成的行也算空白行。代码块内部内容不受影响。
+
+`no-space-around-full-width-punctuation` 删除全角标点两侧的字面空格，例如 `你好 ， 世界 。` 修复为 `你好，世界。`。
+默认只处理高共识标点 `，。；：！？、（）【】《》`。
+需要处理破折号或全角引号时，通过 `include` 追加，例如 `{ include: ['“', '”', '「', '」', '——'] }`；
+通过 `exclude` 可以移除默认标点。
+该规则只删除字面空格，不修改转义字符、HTML 实体、代码、链接地址、HTML 或 MDX 属性/表达式，并保留硬换行与容器前缀。
 
 欢迎大家提交需求，或者提交 PR 新增规则。
 

@@ -1,5 +1,4 @@
 import type { LintMdRule, LintMdRuleContext, PositionedMarkdownNode, PositionedTextNode, TextRange } from '../types.js';
-import { getTextNodes } from '../utils/get-text-nodes.js';
 
 type PositionedLinkLikeNode = Extract<
   PositionedMarkdownNode,
@@ -8,8 +7,13 @@ type PositionedLinkLikeNode = Extract<
 
 const isHorizontalWhitespace = (character: string): boolean => character === ' ' || character === '\t';
 const TRANSPARENT_MARKERS = ['**', '__', '~~', '*', '_'];
+const TRANSPARENT_NODE_TYPES = new Set(['strong', 'emphasis', 'delete']);
 
-const getVisibleValueBounds = (value: string): TextRange => {
+const getVisibleValueBounds = (
+  ctx: LintMdRuleContext,
+  node: PositionedTextNode
+): TextRange => {
+  const { value } = node;
   let start = 0;
   let end = value.length;
   let stripped = true;
@@ -21,6 +25,8 @@ const getVisibleValueBounds = (value: string): TextRange => {
         end - start > marker.length * 2
         && value.startsWith(marker, start)
         && value.slice(start, end).endsWith(marker)
+        && ctx.sourceCode.text.slice(...ctx.sourceCode.getTextRange(node, start, start + marker.length)) === marker
+        && ctx.sourceCode.text.slice(...ctx.sourceCode.getTextRange(node, end - marker.length, end)) === marker
       ) {
         start += marker.length;
         end -= marker.length;
@@ -73,12 +79,38 @@ const getLiteralWhitespaceRange = (
   return ctx.sourceCode.getTextRange(node, start, end);
 };
 
+const getChildren = (node: PositionedMarkdownNode): PositionedMarkdownNode[] => {
+  if ('children' in node && Array.isArray(node.children)) {
+    return node.children as PositionedMarkdownNode[];
+  }
+  return [];
+};
+
+const getBoundaryTextNode = (
+  node: PositionedMarkdownNode,
+  side: 'start' | 'end'
+): PositionedTextNode | null => {
+  const children = getChildren(node);
+  const child = side === 'start' ? children[0] : children[children.length - 1];
+
+  if (!child) {
+    return null;
+  }
+  if (child.type === 'text') {
+    return child as PositionedTextNode;
+  }
+  if (TRANSPARENT_NODE_TYPES.has(child.type)) {
+    return getBoundaryTextNode(child, side);
+  }
+  return null;
+};
+
 const checkAndReportTextNode = (ctx: LintMdRuleContext, node: PositionedTextNode, pos: 'between' | 'start-only' | 'end-only') => {
   if (!node || node.type !== 'text') {
     return;
   }
 
-  const visibleBounds = getVisibleValueBounds(node.value);
+  const visibleBounds = getVisibleValueBounds(ctx, node);
   const ranges: TextRange[] = [];
   if (pos !== 'end-only') {
     const range = getLiteralWhitespaceRange(ctx, node, 'start', visibleBounds);
@@ -111,19 +143,19 @@ const noSpaceInLink: LintMdRule = {
   },
   create: (context) => {
     const checkLink = (node: PositionedLinkLikeNode) => {
-      const childTextNodeList = getTextNodes(node);
+      const startNode = getBoundaryTextNode(node, 'start');
+      const endNode = getBoundaryTextNode(node, 'end');
 
-      // 1. 空文本，不处理
-      if (childTextNodeList.length === 1) {
-        // 2. 内部只有纯文本，例如 [ 你好世界 ]，此时只有一个 text 孩子节点
-        checkAndReportTextNode(context, childTextNodeList[0] as PositionedTextNode, 'between');
+      if (startNode && startNode === endNode) {
+        checkAndReportTextNode(context, startNode, 'between');
       }
-      else if (childTextNodeList.length > 1) {
-        // 3. 内部有文本和其他节点，例如 [ 你好**世界** ]()，但一旦出现空格则开头和结尾必然是 text 节点，我们取出开头结尾的 text 节点，然后判断是否有空格即可
-        const startItem = childTextNodeList[0];
-        const endItem = childTextNodeList[childTextNodeList.length - 1];
-        checkAndReportTextNode(context, startItem as PositionedTextNode, 'start-only');
-        checkAndReportTextNode(context, endItem as PositionedTextNode, 'end-only');
+      else {
+        if (startNode) {
+          checkAndReportTextNode(context, startNode, 'start-only');
+        }
+        if (endNode) {
+          checkAndReportTextNode(context, endNode, 'end-only');
+        }
       }
     };
 

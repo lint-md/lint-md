@@ -44,11 +44,12 @@ const isUnsafeReference = (node: PositionedMarkdownNode): boolean => {
 };
 
 /**
- * A bare autolink (`https://example.com/path`, `www.example.com`) ends at
- * the first whitespace after it. Deleting that whitespace would extend the
- * URL into the following text, so the text node right after a bare autolink
- * keeps its first candidate space. Angle autolinks (`<...>`) and inline /
- * reference links end with `>`, `)` or `]`, so following text is unaffected.
+ * A bare autolink (`https://example.com/path`, `https://example.com/path(foo)`,
+ * `www.example.com`) ends at the first whitespace after it. Deleting that
+ * whitespace would extend the URL into the following text, so the text node
+ * right after a bare autolink keeps its first candidate space. Angle autolinks
+ * (`<...>`) and inline / reference links start with `<` or `[`, so their
+ * closing delimiter already terminates the link.
  */
 const isBareAutolink = (
   node: PositionedMarkdownNode,
@@ -60,10 +61,7 @@ const isBareAutolink = (
   );
   return segment.length > 0
     && !segment.startsWith('<')
-    && !segment.startsWith('[')
-    && !segment.endsWith('>')
-    && !segment.endsWith(')')
-    && !segment.endsWith(']');
+    && !segment.startsWith('[');
 };
 
 const collectBareAutolinkTextRanges = (
@@ -262,8 +260,16 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
           value.matchAll(/\[[^\[\]]*\]/g),
           match => [match.index, match.index + match[0].length] as const
         );
+        let bracketCursor = 0;
         const insideBrackets = (index: number): boolean => {
-          return bracketSpans.some(([start, end]) => index >= start && index < end);
+          while (
+            bracketCursor < bracketSpans.length
+            && bracketSpans[bracketCursor][1] <= index
+          ) {
+            bracketCursor++;
+          }
+          const span = bracketSpans[bracketCursor];
+          return span !== undefined && index >= span[0] && index < span[1];
         };
 
         for (let index = 0; index < value.length;) {

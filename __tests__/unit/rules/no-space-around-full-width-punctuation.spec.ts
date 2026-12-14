@@ -139,6 +139,8 @@ describe('test no-space-around-full-width-punctuation', () => {
 
   test.each([
     ['bare autolink keeps the space that terminates its URL', '访问 https://example.com/path ，了解详情', '访问 https://example.com/path ，了解详情'],
+    ['bare autolink with balanced parentheses keeps its terminating space', 'https://example.com/path(foo) ，后续', 'https://example.com/path(foo) ，后续'],
+    ['bare autolink with balanced parentheses still fixes spaces after punctuation', 'https://example.com/path(foo) ， 后续', 'https://example.com/path(foo) ，后续'],
     ['unterminated angle autolink keeps its terminating space', '<https://example.com/中文 ， 世界>', '<https://example.com/中文 ，世界>'],
     ['space after an earlier space still applies after a bare autolink', 'https://example.com 后续 ，世界', 'https://example.com 后续，世界'],
     ['angle autolink punctuation spacing still applies', '<https://example.com> ，下一句', '<https://example.com>，下一句']

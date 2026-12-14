@@ -1,12 +1,18 @@
 import { lintMarkdown } from '../../../src';
 import { RULE_SEVERITY } from '../../../src/types';
 import spaceAroundInlineCode from '../../../src/rules/space-around-inline-code';
+import spaceAroundLink from '../../../src/rules/space-around-link';
 import { createFixer } from '../../utils/test-utils';
 import { fixMdx } from '../../../src/mdx';
 
 const fixer = createFixer([{
   rule: spaceAroundInlineCode
 }]);
+
+const combinedFixer = createFixer([
+  { rule: spaceAroundLink },
+  { rule: spaceAroundInlineCode }
+]);
 
 describe('space-around-inline-code', () => {
   test('在行内代码与正文之间添加空格', () => {
@@ -25,12 +31,94 @@ describe('space-around-inline-code', () => {
     expect(lintResult.reports).toHaveLength(2);
   });
 
-  test('与 space-around-link 协同时不重复插空格', () => {
-    const markdown = '查看[`foo`](https://example.com)文档';
-    const { fixedResult, lintResult } = fixer(markdown);
+  test('与 space-around-link 同时启用时无重复诊断、无修复冲突且收敛', () => {
+    const cases: Array<[string, string]> = [
+      [
+        '查看[`foo`](https://example.com)文档',
+        '查看 [`foo`](https://example.com) 文档'
+      ],
+      [
+        '查看[前缀`foo`后缀](https://example.com)文档',
+        '查看 [前缀 `foo` 后缀](https://example.com) 文档'
+      ],
+      [
+        '查看`foo`[链接](https://example.com)文档',
+        '查看 `foo` [链接](https://example.com) 文档'
+      ],
+      [
+        '查看[链接](https://example.com)`foo`文档',
+        '查看 [链接](https://example.com) `foo` 文档'
+      ],
+      [
+        '查看 **`foo`**[链接](https://example.com)文档',
+        '查看 **`foo`** [链接](https://example.com) 文档'
+      ],
+      [
+        '查看**`foo`**[链接](https://example.com)文档',
+        '查看 **`foo`** [链接](https://example.com) 文档'
+      ],
+      [
+        '查看`foo`**[链接](https://example.com)**文档',
+        '查看 `foo` **[链接](https://example.com)** 文档'
+      ]
+    ];
 
-    expect(fixedResult?.result).toBe(markdown);
-    expect(lintResult.reports).toHaveLength(0);
+    for (const [markdown, expected] of cases) {
+      const first = combinedFixer(markdown);
+      const offsets = first.lintResult.reports.map(
+        report => `${report.range.start.offset}:${report.range.end.offset}`
+      );
+      expect(new Set(offsets).size).toBe(offsets.length);
+      expect(first.fixedResult?.result).toBe(expected);
+      expect(first.fixedResult?.notAppliedFixes).toHaveLength(0);
+
+      const second = combinedFixer(first.fixedResult!.result);
+      expect(second.fixedResult?.result).toBe(expected);
+      expect(second.fixedResult?.notAppliedFixes).toHaveLength(0);
+      expect(second.lintResult.reports).toHaveLength(0);
+    }
+  });
+
+  test('不修改 shortcut 与 collapsed 引用链接标识符内的空格', () => {
+    const collapsed = '查看[中文`foo`][]\n\n[中文`foo`]: https://example.com';
+    const collapsedRes = fixer(collapsed);
+    expect(collapsedRes.fixedResult?.result).toBe(collapsed);
+    expect(collapsedRes.lintResult.reports).toHaveLength(0);
+
+    const shortcut = '查看[中文`foo`]\n\n[中文`foo`]: https://example.com';
+    const shortcutRes = fixer(shortcut);
+    expect(shortcutRes.fixedResult?.result).toBe(shortcut);
+    expect(shortcutRes.lintResult.reports).toHaveLength(0);
+
+    const full = '查看[中文`foo`][ref]\n\n[ref]: https://example.com';
+    const fullRes = fixer(full);
+    expect(fullRes.fixedResult?.result)
+      .toBe('查看[中文 `foo`][ref]\n\n[ref]: https://example.com');
+    expect(fullRes.lintResult.reports).toHaveLength(1);
+  });
+
+  test('GFM 表格单元格与引用块结构边界不误插空格', () => {
+    const table = [
+      '| Col1 | Col2 |',
+      '| --- | --- |',
+      '|`foo`|`bar`|',
+      '|中文`foo`中文|`bar`中文|'
+    ].join('\n');
+    const tableExpected = [
+      '| Col1 | Col2 |',
+      '| --- | --- |',
+      '|`foo`|`bar`|',
+      '|中文 `foo` 中文|`bar` 中文|'
+    ].join('\n');
+    const tableRes = fixer(table);
+    expect(tableRes.fixedResult?.result).toBe(tableExpected);
+    expect(tableRes.lintResult.reports).toHaveLength(3);
+
+    const blockquote = '>`foo`\n>`bar`中文\n>中文`baz`';
+    const blockquoteExpected = '>`foo`\n>`bar` 中文\n>中文 `baz`';
+    const blockquoteRes = fixer(blockquote);
+    expect(blockquoteRes.fixedResult?.result).toBe(blockquoteExpected);
+    expect(blockquoteRes.lintResult.reports).toHaveLength(2);
   });
 
   test('全角标点与行内代码之间不添加空格', () => {

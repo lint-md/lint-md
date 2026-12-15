@@ -45,11 +45,11 @@ const isUnsafeReference = (node: PositionedMarkdownNode): boolean => {
 
 /**
  * A bare autolink (`https://example.com/path`, `https://example.com/path(foo)`,
- * `www.example.com`) ends at the first whitespace after it. Deleting that
- * whitespace would extend the URL into the following text, so the text node
- * right after a bare autolink keeps its first candidate space. Angle autolinks
- * (`<...>`) and inline / reference links start with `<` or `[`, so their
- * closing delimiter already terminates the link.
+ * `www.example.com`) ends at the first raw whitespace or `<` after it. Deleting
+ * a terminating space would extend the URL into the following text, so the text
+ * node right after a bare autolink preserves that terminator offset. Angle
+ * autolinks (`<...>`) and inline / reference links start with `<` or `[`, so
+ * their closing delimiter already terminates the link.
  */
 const isBareAutolink = (
   node: PositionedMarkdownNode,
@@ -62,6 +62,20 @@ const isBareAutolink = (
   return segment.length > 0
     && !segment.startsWith('<')
     && !segment.startsWith('[');
+};
+
+const findFirstAutolinkTerminatorOffset = (
+  sourceText: string,
+  start: number,
+  end: number
+): number => {
+  for (let offset = start; offset < end; offset++) {
+    const character = sourceText[offset];
+    if (character === '<' || /\s/u.test(character)) {
+      return offset;
+    }
+  }
+  return -1;
 };
 
 const collectBareAutolinkTextRanges = (
@@ -250,8 +264,13 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
         }
 
         const { value } = node;
-        const afterBareAutolink = bareAutolinkTextRanges.has(nodeRange);
-        let skippedAutolinkRun = false;
+        const firstAutolinkTerminatorOffset = bareAutolinkTextRanges.has(nodeRange)
+          ? findFirstAutolinkTerminatorOffset(
+            context.sourceCode.text,
+            node.position.start.offset,
+            node.position.end.offset
+          )
+          : -1;
 
         // A `[...]` span in plain text that the parser did not resolve to a
         // link may still be an (unresolved) shortcut / collapsed / full
@@ -293,16 +312,6 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
           const adjacentToPunctuation = (previous !== undefined && punctuation.has(previous))
             || (next !== undefined && punctuation.has(next));
 
-          if (adjacentToPunctuation
-            && afterBareAutolink
-            && !skippedAutolinkRun
-            && !value.slice(0, index).includes(' ')) {
-            // First space after a bare autolink terminates its URL.
-            skippedAutolinkRun = true;
-            index = runEnd;
-            continue;
-          }
-
           if (!adjacentToPunctuation) {
             index = runEnd;
             continue;
@@ -330,7 +339,10 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
             const sourceStart = literalRanges[0][0];
             const sourceEnd = literalRanges[literalRanges.length - 1][1];
 
-            if (!changesDelimiterSemantics(sourceStart, sourceEnd)) {
+            if (
+              sourceStart !== firstAutolinkTerminatorOffset
+              && !changesDelimiterSemantics(sourceStart, sourceEnd)
+            ) {
               for (const range of literalRanges) {
                 reportRange(range);
               }

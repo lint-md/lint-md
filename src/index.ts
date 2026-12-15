@@ -12,11 +12,13 @@ export {
   noLongCode,
   noMultipleBlankLines,
   noMultipleSpaceBlockquote,
+  noSpaceAroundFullWidthPunctuation,
   noSpaceInInlineCode,
   noSpaceInLink,
   noSpecialCharacters,
   requireTrailingSpaces,
   spaceAroundAlphabet,
+  spaceAroundInlineCode,
   spaceAroundLink,
   spaceAroundNumber,
   useStandardEllipsis

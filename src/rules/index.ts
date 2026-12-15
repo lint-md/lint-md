@@ -15,6 +15,7 @@ export { default as useStandardEllipsis } from './use-standard-ellipsis.js';
 export { default as correctTitleTrailingPunctuation } from './correct-title-trailing-punctuation.js';
 export { default as noEmptyBlockquote } from './no-empty-blockquote.js';
 export { default as noHalfWidthPunctuation } from './no-half-width-punctuation.js';
+export { default as noSpaceAroundFullWidthPunctuation } from './no-space-around-full-width-punctuation.js';
 export { default as requireTrailingSpaces } from './require-trailing-spaces.js';
 export { default as spaceAroundLink } from './space-around-link.js';
 export { default as spaceAroundInlineCode } from './space-around-inline-code.js';

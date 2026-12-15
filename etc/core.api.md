@@ -327,6 +327,9 @@ export const noMultipleBlankLines: LintMdRule;
 export const noMultipleSpaceBlockquote: LintMdRule;
 
 // @public (undocumented)
+export const noSpaceAroundFullWidthPunctuation: LintMdRule;
+
+// @public (undocumented)
 export const noSpaceInInlineCode: LintMdRule;
 
 // @public (undocumented)
@@ -496,6 +499,9 @@ export interface SourceRange {
 
 // @public (undocumented)
 export const spaceAroundAlphabet: LintMdRule;
+
+// @public (undocumented)
+export const spaceAroundInlineCode: LintMdRule;
 
 // @public (undocumented)
 export const spaceAroundLink: LintMdRule;

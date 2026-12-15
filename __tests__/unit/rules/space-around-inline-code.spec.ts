@@ -1,4 +1,4 @@
-import { lintMarkdown } from '../../../src';
+import { spaceAroundInlineCode as exportedSpaceAroundInlineCode, lintMarkdown } from '../../../src';
 import { RULE_SEVERITY } from '../../../src/types';
 import spaceAroundInlineCode from '../../../src/rules/space-around-inline-code';
 import spaceAroundLink from '../../../src/rules/space-around-link';
@@ -29,6 +29,62 @@ describe('space-around-inline-code', () => {
 
     expect(fixedResult?.result).toBe('调用 **`foo`** 方法');
     expect(lintResult.reports).toHaveLength(2);
+  });
+
+  test('仅启用 space-around-inline-code 时不处理行内代码与链接边界，仅处理正文侧与链接文本内部', () => {
+    const cases: Array<[string, string, number]> = [
+      [
+        '查看[`foo`](https://example.com)文档',
+        '查看[`foo`](https://example.com)文档',
+        0
+      ],
+      [
+        '查看[前缀`foo`后缀](https://example.com)文档',
+        '查看[前缀 `foo` 后缀](https://example.com)文档',
+        2
+      ],
+      [
+        '查看`foo`[链接](https://example.com)文档',
+        '查看 `foo`[链接](https://example.com)文档',
+        1
+      ],
+      [
+        '查看[链接](https://example.com)`foo`文档',
+        '查看[链接](https://example.com)`foo` 文档',
+        1
+      ],
+      [
+        '查看**`foo`**[链接](https://example.com)文档',
+        '查看 **`foo`**[链接](https://example.com)文档',
+        1
+      ],
+      [
+        '查看`foo`**[链接](https://example.com)**文档',
+        '查看 `foo`**[链接](https://example.com)**文档',
+        1
+      ],
+      [
+        '查看`foo`[ref][id]\n\n[id]: https://example.com',
+        '查看 `foo`[ref][id]\n\n[id]: https://example.com',
+        1
+      ]
+    ];
+
+    for (const [markdown, expected, expectedReports] of cases) {
+      const first = fixer(markdown);
+      expect(first.fixedResult?.result).toBe(expected);
+      expect(first.lintResult.reports).toHaveLength(expectedReports);
+      expect(first.fixedResult?.notAppliedFixes).toHaveLength(0);
+
+      const second = fixer(first.fixedResult!.result);
+      expect(second.fixedResult?.result).toBe(expected);
+      expect(second.lintResult.reports).toHaveLength(0);
+    }
+  });
+
+  test('从主入口导出 spaceAroundInlineCode 规则对象', () => {
+    expect(exportedSpaceAroundInlineCode).toBe(spaceAroundInlineCode);
+    expect(exportedSpaceAroundInlineCode.meta.name).toBe('space-around-inline-code');
   });
 
   test('与 space-around-link 同时启用时无重复诊断、无修复冲突且收敛', () => {

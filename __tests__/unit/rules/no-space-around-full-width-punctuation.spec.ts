@@ -1,4 +1,4 @@
-import { RULE_SEVERITY, lintMarkdown } from '../../../src';
+import { RULE_SEVERITY, fixMarkdown, lintMarkdown } from '../../../src';
 import { lintMarkdownInternal } from '../../../src/core/lint-markdown';
 import { fixMdx } from '../../../src/mdx';
 import noSpaceAroundFullWidthPunctuation from '../../../src/rules/no-space-around-full-width-punctuation';
@@ -143,6 +143,10 @@ describe('test no-space-around-full-width-punctuation', () => {
     ['bare autolink with balanced parentheses still fixes spaces after punctuation', 'https://example.com/path(foo) ， 后续', 'https://example.com/path(foo) ，后续'],
     ['unterminated angle autolink keeps its terminating space', '<https://example.com/中文 ， 世界>', '<https://example.com/中文 ，世界>'],
     ['space after an earlier space still applies after a bare autolink', 'https://example.com 后续 ，世界', 'https://example.com 后续，世界'],
+    ['newline terminates bare autolink before next line punctuation', 'https://example.com/path\n你好 ，世界', 'https://example.com/path\n你好，世界'],
+    ['tab terminates bare autolink before punctuation', 'https://example.com/path\t你好 ，世界', 'https://example.com/path\t你好，世界'],
+    ['entity before space after bare autolink keeps terminating space', 'https://example.com/path&nbsp; ，世界', 'https://example.com/path&nbsp; ，世界'],
+    ['angle bracket terminates bare autolink before punctuation', 'https://example.com/path<foo ，世界', 'https://example.com/path<foo，世界'],
     ['angle autolink punctuation spacing still applies', '<https://example.com> ，下一句', '<https://example.com>，下一句']
   ])('autolink boundaries: %s', (_name, input, expected) => {
     const { fixedResult } = fix(input);
@@ -220,6 +224,20 @@ describe('test no-space-around-full-width-punctuation', () => {
     const result = lintMarkdownInternal('你好 ， 世界 。', [config], true);
 
     expect(result.fixedResult?.result).toBe('你好 ， 世界。');
+  });
+
+  test('supports include and exclude options through fixMarkdown tuple config', () => {
+    const result = fixMarkdown('中文 “ 引号 ” 与你好 ， 世界 。', {
+      rules: {
+        'no-space-around-full-width-punctuation': [
+          RULE_SEVERITY.ERROR,
+          { include: ['“', '”'], exclude: ['，'] }
+        ]
+      }
+    });
+
+    expect(result.executionErrors).toHaveLength(0);
+    expect(result.fixedResult.result).toBe('中文“引号”与你好 ， 世界。');
   });
 
   test.each([

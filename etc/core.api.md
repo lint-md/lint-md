@@ -501,6 +501,9 @@ export interface SourceRange {
 export const spaceAroundAlphabet: LintMdRule;
 
 // @public (undocumented)
+export const spaceAroundInlineCode: LintMdRule;
+
+// @public (undocumented)
 export const spaceAroundLink: LintMdRule;
 
 // @public (undocumented)

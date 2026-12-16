@@ -18,6 +18,7 @@ export {
   noSpecialCharacters,
   requireTrailingSpaces,
   spaceAroundAlphabet,
+  spaceAroundInlineCode,
   spaceAroundLink,
   spaceAroundNumber,
   useStandardEllipsis

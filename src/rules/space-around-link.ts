@@ -2,31 +2,18 @@ import type {
   LintMdRule,
   PositionedMarkdownNode
 } from '../types.js';
-import { traverseMarkdown } from '../utils/traverser.js';
+import {
+  TRANSPARENT_MARKER_CHARACTER,
+  createInlineBoundaryIndex,
+  getRawBoundaryCharacter,
+  getVisibleTextCharacter,
+  needsInlineSpace
+} from '../utils/inline-boundary.js';
 
 type PositionedLinkLikeNode = Extract<
   PositionedMarkdownNode,
   { type: 'link' | 'linkReference' }
 >;
-
-const TRANSPARENT_NODE_TYPES = new Set(['strong', 'emphasis', 'delete']);
-const TRANSPARENT_MARKERS = ['**', '__', '~~', '*', '_'];
-const TRANSPARENT_MARKER_CHARACTER = /[*_~]/u;
-
-const needsSpace = (character: string): boolean => {
-  return !/[\s\p{P}]/u.test(character);
-};
-
-const isWordCharacter = (character: string | undefined): boolean => {
-  return character !== undefined && /[\p{L}\p{N}]/u.test(character);
-};
-
-const getChildren = (node: PositionedMarkdownNode): PositionedMarkdownNode[] => {
-  if ('children' in node && Array.isArray(node.children)) {
-    return node.children as PositionedMarkdownNode[];
-  }
-  return [];
-};
 
 const spaceAroundLink: LintMdRule = {
   meta: {
@@ -36,198 +23,26 @@ const spaceAroundLink: LintMdRule = {
     const linkStarts = new Set<number>();
     const linkEnds = new Set<number>();
     const links: PositionedLinkLikeNode[] = [];
-    const parents = new WeakMap<
-      PositionedMarkdownNode,
-      PositionedMarkdownNode | null
-    >();
-    const previousSiblings = new WeakMap<
-      PositionedMarkdownNode,
-      PositionedMarkdownNode
-    >();
-    const nextSiblings = new WeakMap<
-      PositionedMarkdownNode,
-      PositionedMarkdownNode
-    >();
     const reportedOffsets = new Set<number>();
 
-    traverseMarkdown(context.ast, {
-      enter(node, parent) {
-        parents.set(node, parent);
-
-        const children = getChildren(node);
-        for (let index = 0; index < children.length; index++) {
-          const child = children[index];
-          const previousSibling = children[index - 1];
-          const nextSibling = children[index + 1];
-
-          if (previousSibling) {
-            previousSiblings.set(child, previousSibling);
-          }
-          if (nextSibling) {
-            nextSiblings.set(child, nextSibling);
-          }
-        }
-
+    const boundary = createInlineBoundaryIndex(
+      context.ast,
+      context.sourceCode.text,
+      (node) => {
         if (node.type === 'link' || node.type === 'linkReference') {
           links.push(node);
         }
       }
-    });
-
-    const getBoundaryNode = (
-      node: PositionedMarkdownNode,
-      side: 'start' | 'end'
-    ): PositionedMarkdownNode => {
-      let boundary = node;
-      let parent = parents.get(boundary);
-
-      while (parent && TRANSPARENT_NODE_TYPES.has(parent.type)) {
-        const children = getChildren(parent);
-        const edgeChild = side === 'start'
-          ? children[0]
-          : children[children.length - 1];
-
-        if (edgeChild !== boundary) {
-          break;
-        }
-
-        boundary = parent;
-        parent = parents.get(boundary);
-      }
-
-      return boundary;
-    };
-
-    const getBoundaryRange = (link: PositionedLinkLikeNode) => {
-      let start = getBoundaryNode(link, 'start').position.start.offset;
-      let end = getBoundaryNode(link, 'end').position.end.offset;
-      let expanded = true;
-
-      while (expanded) {
-        expanded = false;
-
-        for (const marker of TRANSPARENT_MARKERS) {
-          const isIntrawordUnderscore = marker.includes('_')
-            && (
-              isWordCharacter(context.sourceCode.text[start - marker.length - 1])
-              || isWordCharacter(context.sourceCode.text[end + marker.length])
-            );
-
-          if (
-            !isIntrawordUnderscore
-            && context.sourceCode.text.slice(start - marker.length, start) === marker
-            && context.sourceCode.text.slice(end, end + marker.length) === marker
-          ) {
-            start -= marker.length;
-            end += marker.length;
-            expanded = true;
-            break;
-          }
-        }
-      }
-
-      return { start, end };
-    };
-
-    const getAdjacentNode = (
-      link: PositionedLinkLikeNode,
-      side: 'start' | 'end'
-    ): PositionedMarkdownNode | undefined => {
-      const boundary = getBoundaryNode(link, side);
-      return side === 'start'
-        ? previousSiblings.get(boundary)
-        : nextSiblings.get(boundary);
-    };
-
-    const getVisibleTextCharacter = (
-      node: PositionedMarkdownNode,
-      side: 'start' | 'end'
-    ): string | undefined => {
-      if (node.type === 'image' || node.type === 'break') {
-        return undefined;
-      }
-
-      if (node.type !== 'text') {
-        const children = getChildren(node);
-
-        if (children.length > 0) {
-          const orderedChildren = side === 'start'
-            ? [...children].reverse()
-            : children;
-
-          for (const child of orderedChildren) {
-            const character = getVisibleTextCharacter(child, side);
-
-            if (character !== undefined) {
-              return character;
-            }
-          }
-
-          return undefined;
-        }
-
-        return 'a';
-      }
-
-      let value = node.value;
-      let stripped = true;
-
-      while (stripped) {
-        stripped = false;
-
-        for (const marker of TRANSPARENT_MARKERS) {
-          if (
-            value.length > marker.length * 2
-            && value.startsWith(marker)
-            && value.endsWith(marker)
-          ) {
-            value = value.slice(marker.length, -marker.length);
-            stripped = true;
-            break;
-          }
-        }
-      }
-
-      if (value.length === 0) {
-        return undefined;
-      }
-
-      if (side === 'end') {
-        return String.fromCodePoint(value.codePointAt(0)!);
-      }
-
-      let index = value.length - 1;
-      const last = value.charCodeAt(index);
-      if (index > 0 && last >= 0xDC00 && last <= 0xDFFF) {
-        const previous = value.charCodeAt(index - 1);
-        if (previous >= 0xD800 && previous <= 0xDBFF) {
-          index--;
-        }
-      }
-
-      return String.fromCodePoint(value.codePointAt(index)!);
-    };
-
-    const getRawBoundaryCharacter = (
-      side: 'start' | 'end',
-      offset: number
-    ): string | undefined => {
-      const text = side === 'start'
-        ? context.sourceCode.text.slice(Math.max(0, offset - 2), offset)
-        : context.sourceCode.text.slice(offset, offset + 2);
-      const characters = Array.from(text);
-
-      return side === 'start' ? characters.at(-1) : characters[0];
-    };
+    );
 
     const getBoundaryCharacter = (
       link: PositionedLinkLikeNode,
       side: 'start' | 'end',
       offset: number
     ): string => {
-      const adjacentNode = getAdjacentNode(link, side);
+      const adjacentNode = boundary.getAdjacentNode(link, side);
       const visibleCharacter = adjacentNode
-        ? getVisibleTextCharacter(adjacentNode, side)
+        ? getVisibleTextCharacter(adjacentNode, side, 'a')
         : undefined;
 
       if (
@@ -237,11 +52,13 @@ const spaceAroundLink: LintMdRule = {
         return visibleCharacter;
       }
 
-      return getRawBoundaryCharacter(side, offset) ?? visibleCharacter ?? '';
+      return getRawBoundaryCharacter(context.sourceCode.text, side, offset)
+        ?? visibleCharacter
+        ?? '';
     };
 
     for (const link of links) {
-      const { start, end } = getBoundaryRange(link);
+      const { start, end } = boundary.getBoundaryRange(link);
       linkStarts.add(start);
       linkEnds.add(end);
     }
@@ -259,13 +76,13 @@ const spaceAroundLink: LintMdRule = {
     };
 
     const checkLink = (node: PositionedLinkLikeNode) => {
-      const { start, end } = getBoundaryRange(node);
+      const { start, end } = boundary.getBoundaryRange(node);
 
       if (
         start > 0
         && (
           linkEnds.has(start)
-          || needsSpace(getBoundaryCharacter(node, 'start', start))
+          || needsInlineSpace(getBoundaryCharacter(node, 'start', start))
         )
       ) {
         report(start);
@@ -275,7 +92,7 @@ const spaceAroundLink: LintMdRule = {
         end < context.sourceCode.text.length
         && (
           linkStarts.has(end)
-          || needsSpace(getBoundaryCharacter(node, 'end', end))
+          || needsInlineSpace(getBoundaryCharacter(node, 'end', end))
         )
       ) {
         report(end);

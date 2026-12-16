@@ -2,67 +2,78 @@ import type {
   LintMdRule,
   PositionedMarkdownNode
 } from '../types.js';
+import type { InlineBoundary } from '../utils/inline-boundary.js';
 import {
   TRANSPARENT_MARKER_CHARACTER,
-  createInlineBoundaryIndex,
-  getRawBoundaryCharacter,
-  getVisibleTextCharacter,
-  needsInlineSpace
+  createInlineTreeIndex,
+  getAdjacentBoundary,
+  needsInlineSpace,
+  readRawBoundaryCharacter,
+  recordInlineTreeNode,
+  resolveInlineBoundary
 } from '../utils/inline-boundary.js';
+import { traverseMarkdown } from '../utils/traverser.js';
 
 type PositionedLinkLikeNode = Extract<
   PositionedMarkdownNode,
   { type: 'link' | 'linkReference' }
 >;
 
+const needsLinkBoundarySpace = (
+  sibling: PositionedMarkdownNode | undefined,
+  side: 'start' | 'end',
+  offset: number,
+  sourceText: string
+): boolean => {
+  const edge = sibling ? getAdjacentBoundary(sibling, side) : undefined;
+
+  if (edge?.kind === 'leaf') {
+    return true;
+  }
+
+  if (
+    edge?.kind === 'text'
+    && !TRANSPARENT_MARKER_CHARACTER.test(edge.character)
+  ) {
+    return needsInlineSpace(edge.character);
+  }
+
+  const raw = readRawBoundaryCharacter(sourceText, side, offset)
+    ?? edge?.character
+    ?? '';
+  return needsInlineSpace(raw);
+};
+
 const spaceAroundLink: LintMdRule = {
   meta: {
     name: 'space-around-link'
   },
   create(context) {
-    const linkStarts = new Set<number>();
-    const linkEnds = new Set<number>();
+    const sourceText = context.sourceCode.text;
+    const tree = createInlineTreeIndex();
     const links: PositionedLinkLikeNode[] = [];
-    const reportedOffsets = new Set<number>();
 
-    const boundary = createInlineBoundaryIndex(
-      context.ast,
-      context.sourceCode.text,
-      (node) => {
+    traverseMarkdown(context.ast, {
+      enter(node, parent) {
+        recordInlineTreeNode(tree, node, parent);
         if (node.type === 'link' || node.type === 'linkReference') {
           links.push(node);
         }
       }
-    );
+    });
 
-    const getBoundaryCharacter = (
-      link: PositionedLinkLikeNode,
-      side: 'start' | 'end',
-      offset: number
-    ): string => {
-      const adjacentNode = boundary.getAdjacentNode(link, side);
-      const visibleCharacter = adjacentNode
-        ? getVisibleTextCharacter(adjacentNode, side, 'a')
-        : undefined;
-
-      if (
-        visibleCharacter !== undefined
-        && !TRANSPARENT_MARKER_CHARACTER.test(visibleCharacter)
-      ) {
-        return visibleCharacter;
-      }
-
-      return getRawBoundaryCharacter(context.sourceCode.text, side, offset)
-        ?? visibleCharacter
-        ?? '';
-    };
+    const boundaries = new WeakMap<PositionedLinkLikeNode, InlineBoundary>();
+    const linkStarts = new Set<number>();
+    const linkEnds = new Set<number>();
 
     for (const link of links) {
-      const { start, end } = boundary.getBoundaryRange(link);
-      linkStarts.add(start);
-      linkEnds.add(end);
+      const boundary = resolveInlineBoundary(link, tree, sourceText);
+      boundaries.set(link, boundary);
+      linkStarts.add(boundary.start);
+      linkEnds.add(boundary.end);
     }
 
+    const reportedOffsets = new Set<number>();
     const report = (offset: number) => {
       if (reportedOffsets.has(offset)) {
         return;
@@ -76,23 +87,28 @@ const spaceAroundLink: LintMdRule = {
     };
 
     const checkLink = (node: PositionedLinkLikeNode) => {
-      const { start, end } = boundary.getBoundaryRange(node);
+      const boundary = boundaries.get(node);
+      if (!boundary) {
+        return;
+      }
+
+      const { start, end, previousSibling, nextSibling } = boundary;
 
       if (
         start > 0
         && (
           linkEnds.has(start)
-          || needsInlineSpace(getBoundaryCharacter(node, 'start', start))
+          || needsLinkBoundarySpace(previousSibling, 'start', start, sourceText)
         )
       ) {
         report(start);
       }
 
       if (
-        end < context.sourceCode.text.length
+        end < sourceText.length
         && (
           linkStarts.has(end)
-          || needsInlineSpace(getBoundaryCharacter(node, 'end', end))
+          || needsLinkBoundarySpace(nextSibling, 'end', end, sourceText)
         )
       ) {
         report(end);

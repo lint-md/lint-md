@@ -1,23 +1,30 @@
 import type {
   LintMdRule,
+  PositionedInlineCodeNode,
   PositionedMarkdownNode
 } from '../types.js';
+import type { InlineBoundary } from '../utils/inline-boundary.js';
 import {
   TRANSPARENT_MARKER_CHARACTER,
   TRANSPARENT_NODE_TYPES,
-  createInlineBoundaryIndex,
+  createInlineTreeIndex,
+  getAdjacentBoundary,
   getNodeChildren,
-  getRawBoundaryCharacter,
-  getVisibleTextCharacter,
-  needsInlineSpace
+  needsInlineSpace,
+  readRawBoundaryCharacter,
+  recordInlineTreeNode,
+  resolveInlineBoundary
 } from '../utils/inline-boundary.js';
+import { traverseMarkdown } from '../utils/traverser.js';
 
-type PositionedInlineCodeNode = Extract<
-  PositionedMarkdownNode,
-  { type: 'inlineCode' }
->;
+const UNSAFE_REFERENCE_TYPES = new Set(['shortcut', 'collapsed']);
 
-const isLinkLikeBoundary = (
+const isUnsafeReference = (node: PositionedMarkdownNode): boolean => {
+  return (node.type === 'linkReference' || node.type === 'imageReference')
+    && UNSAFE_REFERENCE_TYPES.has(node.referenceType);
+};
+
+const isLinkBoundary = (
   node: PositionedMarkdownNode,
   side: 'start' | 'end'
 ): boolean => {
@@ -39,66 +46,72 @@ const isLinkLikeBoundary = (
   return false;
 };
 
+const needsInlineCodeBoundarySpace = (
+  sibling: PositionedMarkdownNode | undefined,
+  side: 'start' | 'end',
+  offset: number,
+  sourceText: string
+): boolean => {
+  // At container edges (table cell, blockquote, heading, link), raw characters
+  // belong to Markdown structure rather than adjacent prose.
+  // Defer inlineCode/link boundaries to space-around-link to avoid duplicate
+  // diagnostics and same-offset fix conflicts.
+  if (!sibling || isLinkBoundary(sibling, side)) {
+    return false;
+  }
+
+  const edge = getAdjacentBoundary(sibling, side);
+  if (edge?.kind !== 'text') {
+    return false;
+  }
+
+  const character = TRANSPARENT_MARKER_CHARACTER.test(edge.character)
+    ? (readRawBoundaryCharacter(sourceText, side, offset) ?? edge.character)
+    : edge.character;
+
+  return needsInlineSpace(character);
+};
+
 const spaceAroundInlineCode: LintMdRule = {
   meta: {
     name: 'space-around-inline-code'
   },
   create(context) {
-    const inlineCodeStarts = new Set<number>();
-    const inlineCodeEnds = new Set<number>();
+    const sourceText = context.sourceCode.text;
+    const tree = createInlineTreeIndex();
     const inlineCodes: PositionedInlineCodeNode[] = [];
-    const reportedOffsets = new Set<number>();
+    let unsafeReferenceDepth = 0;
 
-    const boundary = createInlineBoundaryIndex(
-      context.ast,
-      context.sourceCode.text,
-      (node) => {
-        if (node.type === 'inlineCode') {
+    traverseMarkdown(context.ast, {
+      enter(node, parent) {
+        recordInlineTreeNode(tree, node, parent);
+        if (isUnsafeReference(node)) {
+          unsafeReferenceDepth++;
+          return;
+        }
+        if (unsafeReferenceDepth === 0 && node.type === 'inlineCode') {
           inlineCodes.push(node);
         }
-      }
-    );
-
-    const getBoundaryCharacter = (
-      node: PositionedInlineCodeNode,
-      side: 'start' | 'end',
-      offset: number
-    ): string | undefined => {
-      const adjacentNode = boundary.getAdjacentNode(node, side);
-      if (!adjacentNode) {
-        // At a container edge (e.g. table cell, blockquote, heading, link),
-        // raw characters belong to Markdown structure rather than adjacent prose.
-        return undefined;
-      }
-
-      if (isLinkLikeBoundary(adjacentNode, side)) {
-        // Defer inlineCode/link boundaries to space-around-link to avoid duplicate
-        // diagnostics and same-offset fix conflicts when both rules are enabled.
-        return undefined;
-      }
-
-      const visibleCharacter = getVisibleTextCharacter(adjacentNode, side);
-      if (visibleCharacter !== undefined) {
-        if (TRANSPARENT_MARKER_CHARACTER.test(visibleCharacter)) {
-          return getRawBoundaryCharacter(context.sourceCode.text, side, offset)
-            ?? visibleCharacter;
+      },
+      leave(node) {
+        if (isUnsafeReference(node)) {
+          unsafeReferenceDepth--;
         }
-        return visibleCharacter;
       }
+    });
 
-      // Adjacent non-text node (e.g. MDX expression/JSX) with no visible text boundary.
-      return undefined;
-    };
+    const boundaries = new WeakMap<PositionedInlineCodeNode, InlineBoundary>();
+    const inlineCodeStarts = new Set<number>();
+    const inlineCodeEnds = new Set<number>();
 
     for (const inlineCode of inlineCodes) {
-      if (boundary.isInsideUnsafeReference(inlineCode)) {
-        continue;
-      }
-      const { start, end } = boundary.getBoundaryRange(inlineCode);
-      inlineCodeStarts.add(start);
-      inlineCodeEnds.add(end);
+      const boundary = resolveInlineBoundary(inlineCode, tree, sourceText);
+      boundaries.set(inlineCode, boundary);
+      inlineCodeStarts.add(boundary.start);
+      inlineCodeEnds.add(boundary.end);
     }
 
+    const reportedOffsets = new Set<number>();
     const report = (offset: number) => {
       if (reportedOffsets.has(offset)) {
         return;
@@ -112,34 +125,28 @@ const spaceAroundInlineCode: LintMdRule = {
     };
 
     const checkInlineCode = (node: PositionedInlineCodeNode) => {
-      if (boundary.isInsideUnsafeReference(node)) {
+      const boundary = boundaries.get(node);
+      if (!boundary) {
         return;
       }
 
-      const { start, end } = boundary.getBoundaryRange(node);
-      const startCharacter = start > 0
-        ? getBoundaryCharacter(node, 'start', start)
-        : undefined;
+      const { start, end, previousSibling, nextSibling } = boundary;
 
       if (
         start > 0
         && (
           inlineCodeEnds.has(start)
-          || (startCharacter !== undefined && needsInlineSpace(startCharacter))
+          || needsInlineCodeBoundarySpace(previousSibling, 'start', start, sourceText)
         )
       ) {
         report(start);
       }
 
-      const endCharacter = end < context.sourceCode.text.length
-        ? getBoundaryCharacter(node, 'end', end)
-        : undefined;
-
       if (
-        end < context.sourceCode.text.length
+        end < sourceText.length
         && (
           inlineCodeStarts.has(end)
-          || (endCharacter !== undefined && needsInlineSpace(endCharacter))
+          || needsInlineCodeBoundarySpace(nextSibling, 'end', end, sourceText)
         )
       ) {
         report(end);

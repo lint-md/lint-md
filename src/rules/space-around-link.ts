@@ -25,7 +25,7 @@ const needsLinkBoundarySpace = (
   offset: number,
   sourceText: string
 ): boolean => {
-  const edge = sibling ? getAdjacentBoundary(sibling, side) : undefined;
+  const edge = sibling ? getAdjacentBoundary(sibling, side, true) : undefined;
 
   if (edge?.kind === 'leaf') {
     return true;

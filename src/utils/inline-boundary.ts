@@ -175,7 +175,8 @@ const readTextEdgeCharacter = (
 
 export const getAdjacentBoundary = (
   node: PositionedMarkdownNode,
-  side: 'start' | 'end'
+  side: 'start' | 'end',
+  includeNonTextLeaf = false
 ): AdjacentBoundary | undefined => {
   if (node.type === 'image' || node.type === 'break') {
     return undefined;
@@ -188,12 +189,12 @@ export const getAdjacentBoundary = (
 
   const children = getNodeChildren(node);
   if (children.length === 0) {
-    return { kind: 'leaf' };
+    return includeNonTextLeaf ? { kind: 'leaf' } : undefined;
   }
 
   if (side === 'start') {
     for (let index = children.length - 1; index >= 0; index--) {
-      const boundary = getAdjacentBoundary(children[index], side);
+      const boundary = getAdjacentBoundary(children[index], side, includeNonTextLeaf);
       if (boundary !== undefined) {
         return boundary;
       }
@@ -202,7 +203,7 @@ export const getAdjacentBoundary = (
   }
 
   for (let index = 0; index < children.length; index++) {
-    const boundary = getAdjacentBoundary(children[index], side);
+    const boundary = getAdjacentBoundary(children[index], side, includeNonTextLeaf);
     if (boundary !== undefined) {
       return boundary;
     }

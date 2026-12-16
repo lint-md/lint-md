@@ -292,6 +292,16 @@ describe('space-around-inline-code', () => {
     expect(twice.lintResult.reports).toHaveLength(0);
   });
 
+  test('格式包装内含行内 HTML 时仍检测后续正文边界', () => {
+    const right = fixer('`foo`**<span>正文</span>**');
+    expect(right.fixedResult?.result).toBe('`foo` **<span>正文</span>**');
+    expect(right.lintResult.reports).toHaveLength(1);
+
+    const left = fixer('**<span>正文</span>**`foo`');
+    expect(left.fixedResult?.result).toBe('**<span>正文</span>** `foo`');
+    expect(left.lintResult.reports).toHaveLength(1);
+  });
+
   test('MDX 中不在表达式或 JSX 相邻处破坏语法', () => {
     const source = '文本`code`{value}和`code`<Tag />';
     const result = fixMdx(source, {
@@ -301,5 +311,13 @@ describe('space-around-inline-code', () => {
     });
 
     expect(result.fixedResult.result).toBe('文本 `code`{value}和 `code`<Tag />');
+
+    const wrapped = fixMdx('`foo`**{value}正文**', {
+      rules: {
+        'space-around-inline-code': RULE_SEVERITY.ERROR
+      }
+    });
+    expect(wrapped.fixedResult.result).toBe('`foo` **{value}正文**');
+    expect(wrapped.initialDiagnostics).toHaveLength(1);
   });
 });

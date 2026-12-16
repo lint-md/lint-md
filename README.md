@@ -302,14 +302,10 @@ console.log(result.fixedResult.result);
 `space-around-link` 处理普通链接、自动链接和引用链接。它不处理独立图片。
 全角标点、其他 Unicode 标点、已有空白和块边界不需要空格。连续链接之间只添加一个空格。
 
-`space-around-inline-code` 会在行内代码与正文之间补空格。它会展开 `strong` / `emphasis` / `delete` 的透明边界，只在正文侧插入空格，不会插入到 `**` / `*` / `~~` 内部。
+`space-around-inline-code` 在行内代码与正文之间添加空格，例如 ``使用`foo`函数`` 修复为 ``使用 `foo` 函数``，``调用**`foo`**方法`` 修复为 ``调用 **`foo`** 方法``。
+它会展开 `strong` / `emphasis` / `delete` 的透明边界，只在正文侧插入空格，不会改动 shortcut / collapsed 引用链接标识符内部。
 全角标点、常见半角标点、已有空白和块边界不需要空格。连续行内代码之间只添加一个空格。
-与链接（普通链接与引用链接）相邻的边界统一交由 `space-around-link` 处理；仅启用 `space-around-inline-code` 时，不会在行内代码与链接之间补空格，但仍会处理链接文本内部行内代码与正文之间的空格。
-
-示例 / Examples:
-
-- `使用\`foo\`函数` -> `使用 \`foo\` 函数`
-- ``调用**`foo`**方法`` -> ``调用 **`foo`** 方法``
+与链接（普通链接与引用链接）相邻的边界交由 `space-around-link` 处理；仅启用 `space-around-inline-code` 时，不会在行内代码与链接之间补空格，但仍会处理链接文本内部行内代码与正文之间的空格。
 
 `no-multiple-blank-lines` 将连续空白行修复为一个空白行。
 它删除文档开头的空白行。它保留文档末尾的一个换行。

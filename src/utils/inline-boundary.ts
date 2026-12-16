@@ -1,18 +1,32 @@
 import type { PositionedMarkdownNode } from '../types.js';
-import { traverseMarkdown } from './traverser.js';
 
 export const TRANSPARENT_NODE_TYPES = new Set(['strong', 'emphasis', 'delete']);
 export const TRANSPARENT_MARKERS = ['**', '__', '~~', '*', '_'];
 export const TRANSPARENT_MARKER_CHARACTER = /[*_~]/u;
 
-const UNSAFE_REFERENCE_TYPES = new Set(['shortcut', 'collapsed']);
+export interface InlineTreeIndex {
+  parents: WeakMap<PositionedMarkdownNode, PositionedMarkdownNode | null>
+  previousSiblings: WeakMap<PositionedMarkdownNode, PositionedMarkdownNode>
+  nextSiblings: WeakMap<PositionedMarkdownNode, PositionedMarkdownNode>
+}
 
-export const needsInlineSpace = (character: string): boolean => {
-  return !/[\s\p{P}]/u.test(character);
-};
+export interface InlineBoundary {
+  start: number
+  end: number
+  previousSibling: PositionedMarkdownNode | undefined
+  nextSibling: PositionedMarkdownNode | undefined
+}
+
+export type AdjacentBoundary =
+  | { kind: 'text'; character: string }
+  | { kind: 'leaf' };
 
 const isWordCharacter = (character: string | undefined): boolean => {
   return character !== undefined && /[\p{L}\p{N}]/u.test(character);
+};
+
+export const needsInlineSpace = (character: string): boolean => {
+  return !/[\s\p{P}]/u.test(character);
 };
 
 export const getNodeChildren = (
@@ -24,45 +38,103 @@ export const getNodeChildren = (
   return [];
 };
 
-export const isUnsafeReferenceNode = (
-  node: PositionedMarkdownNode
-): boolean => {
-  return (node.type === 'linkReference' || node.type === 'imageReference')
-    && UNSAFE_REFERENCE_TYPES.has(node.referenceType);
+export const createInlineTreeIndex = (): InlineTreeIndex => ({
+  parents: new WeakMap(),
+  previousSiblings: new WeakMap(),
+  nextSiblings: new WeakMap()
+});
+
+export const recordInlineTreeNode = (
+  tree: InlineTreeIndex,
+  node: PositionedMarkdownNode,
+  parent: PositionedMarkdownNode | null
+): void => {
+  tree.parents.set(node, parent);
+
+  const children = getNodeChildren(node);
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    if (index > 0) {
+      tree.previousSiblings.set(child, children[index - 1]);
+    }
+    if (index + 1 < children.length) {
+      tree.nextSiblings.set(child, children[index + 1]);
+    }
+  }
 };
 
-export const getVisibleTextCharacter = (
+const climbTransparentBoundary = (
   node: PositionedMarkdownNode,
   side: 'start' | 'end',
-  leafFallback?: string
-): string | undefined => {
-  if (node.type === 'image' || node.type === 'break') {
-    return undefined;
-  }
+  parents: WeakMap<PositionedMarkdownNode, PositionedMarkdownNode | null>
+): PositionedMarkdownNode => {
+  let boundary = node;
+  let parent = parents.get(boundary);
 
-  if (node.type !== 'text') {
-    const children = getNodeChildren(node);
+  while (parent && TRANSPARENT_NODE_TYPES.has(parent.type)) {
+    const children = getNodeChildren(parent);
+    const edgeChild = side === 'start'
+      ? children[0]
+      : children[children.length - 1];
 
-    if (children.length > 0) {
-      const orderedChildren = side === 'start'
-        ? [...children].reverse()
-        : children;
-
-      for (const child of orderedChildren) {
-        const character = getVisibleTextCharacter(child, side, leafFallback);
-
-        if (character !== undefined) {
-          return character;
-        }
-      }
-
-      return undefined;
+    if (edgeChild !== boundary) {
+      break;
     }
 
-    return leafFallback;
+    boundary = parent;
+    parent = parents.get(boundary);
   }
 
-  let value = node.value;
+  return boundary;
+};
+
+export const resolveInlineBoundary = (
+  node: PositionedMarkdownNode,
+  tree: InlineTreeIndex,
+  sourceText: string
+): InlineBoundary => {
+  const startNode = climbTransparentBoundary(node, 'start', tree.parents);
+  const endNode = climbTransparentBoundary(node, 'end', tree.parents);
+  let start = startNode.position.start.offset;
+  let end = endNode.position.end.offset;
+  let expanded = true;
+
+  while (expanded) {
+    expanded = false;
+
+    for (const marker of TRANSPARENT_MARKERS) {
+      const isIntrawordUnderscore = marker.includes('_')
+        && (
+          isWordCharacter(sourceText[start - marker.length - 1])
+          || isWordCharacter(sourceText[end + marker.length])
+        );
+
+      if (
+        !isIntrawordUnderscore
+        && sourceText.slice(start - marker.length, start) === marker
+        && sourceText.slice(end, end + marker.length) === marker
+      ) {
+        start -= marker.length;
+        end += marker.length;
+        expanded = true;
+        break;
+      }
+    }
+  }
+
+  return {
+    start,
+    end,
+    previousSibling: tree.previousSiblings.get(startNode),
+    nextSibling: tree.nextSiblings.get(endNode)
+  };
+};
+
+const readTextEdgeCharacter = (
+  rawValue: string,
+  side: 'start' | 'end'
+): string | undefined => {
+  let value = rawValue;
   let stripped = true;
 
   while (stripped) {
@@ -101,7 +173,46 @@ export const getVisibleTextCharacter = (
   return String.fromCodePoint(value.codePointAt(index)!);
 };
 
-export const getRawBoundaryCharacter = (
+export const getAdjacentBoundary = (
+  node: PositionedMarkdownNode,
+  side: 'start' | 'end',
+  includeNonTextLeaf = false
+): AdjacentBoundary | undefined => {
+  if (node.type === 'image' || node.type === 'break') {
+    return undefined;
+  }
+
+  if (node.type === 'text') {
+    const character = readTextEdgeCharacter(node.value, side);
+    return character === undefined ? undefined : { kind: 'text', character };
+  }
+
+  const children = getNodeChildren(node);
+  if (children.length === 0) {
+    return includeNonTextLeaf ? { kind: 'leaf' } : undefined;
+  }
+
+  if (side === 'start') {
+    for (let index = children.length - 1; index >= 0; index--) {
+      const boundary = getAdjacentBoundary(children[index], side, includeNonTextLeaf);
+      if (boundary !== undefined) {
+        return boundary;
+      }
+    }
+    return undefined;
+  }
+
+  for (let index = 0; index < children.length; index++) {
+    const boundary = getAdjacentBoundary(children[index], side, includeNonTextLeaf);
+    if (boundary !== undefined) {
+      return boundary;
+    }
+  }
+
+  return undefined;
+};
+
+export const readRawBoundaryCharacter = (
   sourceText: string,
   side: 'start' | 'end',
   offset: number
@@ -112,130 +223,4 @@ export const getRawBoundaryCharacter = (
   const characters = Array.from(text);
 
   return side === 'start' ? characters.at(-1) : characters[0];
-};
-
-export const createInlineBoundaryIndex = (
-  ast: PositionedMarkdownNode,
-  sourceText: string,
-  onEnter?: (node: PositionedMarkdownNode) => void
-) => {
-  const parents = new WeakMap<
-    PositionedMarkdownNode,
-    PositionedMarkdownNode | null
-  >();
-  const previousSiblings = new WeakMap<
-    PositionedMarkdownNode,
-    PositionedMarkdownNode
-  >();
-  const nextSiblings = new WeakMap<
-    PositionedMarkdownNode,
-    PositionedMarkdownNode
-  >();
-
-  traverseMarkdown(ast, {
-    enter(node, parent) {
-      parents.set(node, parent);
-
-      const children = getNodeChildren(node);
-      for (let index = 0; index < children.length; index++) {
-        const child = children[index];
-        const previousSibling = children[index - 1];
-        const nextSibling = children[index + 1];
-
-        if (previousSibling) {
-          previousSiblings.set(child, previousSibling);
-        }
-        if (nextSibling) {
-          nextSiblings.set(child, nextSibling);
-        }
-      }
-
-      onEnter?.(node);
-    }
-  });
-
-  const getBoundaryNode = (
-    node: PositionedMarkdownNode,
-    side: 'start' | 'end'
-  ): PositionedMarkdownNode => {
-    let boundary = node;
-    let parent = parents.get(boundary);
-
-    while (parent && TRANSPARENT_NODE_TYPES.has(parent.type)) {
-      const children = getNodeChildren(parent);
-      const edgeChild = side === 'start'
-        ? children[0]
-        : children[children.length - 1];
-
-      if (edgeChild !== boundary) {
-        break;
-      }
-
-      boundary = parent;
-      parent = parents.get(boundary);
-    }
-
-    return boundary;
-  };
-
-  const getBoundaryRange = (node: PositionedMarkdownNode) => {
-    let start = getBoundaryNode(node, 'start').position.start.offset;
-    let end = getBoundaryNode(node, 'end').position.end.offset;
-    let expanded = true;
-
-    while (expanded) {
-      expanded = false;
-
-      for (const marker of TRANSPARENT_MARKERS) {
-        const isIntrawordUnderscore = marker.includes('_')
-          && (
-            isWordCharacter(sourceText[start - marker.length - 1])
-            || isWordCharacter(sourceText[end + marker.length])
-          );
-
-        if (
-          !isIntrawordUnderscore
-          && sourceText.slice(start - marker.length, start) === marker
-          && sourceText.slice(end, end + marker.length) === marker
-        ) {
-          start -= marker.length;
-          end += marker.length;
-          expanded = true;
-          break;
-        }
-      }
-    }
-
-    return { start, end };
-  };
-
-  const getAdjacentNode = (
-    node: PositionedMarkdownNode,
-    side: 'start' | 'end'
-  ): PositionedMarkdownNode | undefined => {
-    const boundary = getBoundaryNode(node, side);
-    return side === 'start'
-      ? previousSiblings.get(boundary)
-      : nextSiblings.get(boundary);
-  };
-
-  const isInsideUnsafeReference = (node: PositionedMarkdownNode): boolean => {
-    let current = parents.get(node);
-
-    while (current) {
-      if (isUnsafeReferenceNode(current)) {
-        return true;
-      }
-      current = parents.get(current);
-    }
-
-    return false;
-  };
-
-  return {
-    getBoundaryNode,
-    getBoundaryRange,
-    getAdjacentNode,
-    isInsideUnsafeReference
-  };
 };

@@ -541,7 +541,11 @@ async function main() {
           for (const ruleName of rules) {
             for (let run = 0; run < opts.runs; run++) {
               const result = await runChildCase({
-                shape, bytes, caseName, ruleName, warmup: opts.warmup,
+                shape,
+                bytes,
+                caseName,
+                ruleName,
+                warmup: opts.warmup,
               });
               result.run = run + 1;
               process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -551,7 +555,11 @@ async function main() {
         else {
           for (let run = 0; run < opts.runs; run++) {
             const result = await runChildCase({
-              shape, bytes, caseName, ruleName: '', warmup: opts.warmup,
+              shape,
+              bytes,
+              caseName,
+              ruleName: '',
+              warmup: opts.warmup,
             });
             result.run = run + 1;
             process.stdout.write(`${JSON.stringify(result)}\n`);

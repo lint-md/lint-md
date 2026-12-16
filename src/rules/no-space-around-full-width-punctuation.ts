@@ -266,17 +266,17 @@ const noSpaceAroundFullWidthPunctuation: LintMdRule = {
         const { value } = node;
         const firstAutolinkTerminatorOffset = bareAutolinkTextRanges.has(nodeRange)
           ? findFirstAutolinkTerminatorOffset(
-            context.sourceCode.text,
-            node.position.start.offset,
-            node.position.end.offset
-          )
+              context.sourceCode.text,
+              node.position.start.offset,
+              node.position.end.offset
+            )
           : -1;
 
         // A `[...]` span in plain text that the parser did not resolve to a
         // link may still be an (unresolved) shortcut / collapsed / full
         // reference label, so spaces inside brackets are left untouched.
         const bracketSpans = Array.from(
-          value.matchAll(/\[[^\[\]]*\]/g),
+          value.matchAll(/\[[^[\]]*\]/g),
           match => [match.index, match.index + match[0].length] as const
         );
         let bracketCursor = 0;

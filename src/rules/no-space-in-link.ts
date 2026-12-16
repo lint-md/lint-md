@@ -8,6 +8,11 @@ type PositionedLinkLikeNode = Extract<
 const isHorizontalWhitespace = (character: string): boolean => character === ' ' || character === '\t';
 const TRANSPARENT_MARKERS = ['**', '__', '~~', '*', '_'];
 const TRANSPARENT_NODE_TYPES = new Set(['strong', 'emphasis', 'delete']);
+const SELF_IDENTIFIED_REFERENCE_TYPES = new Set(['shortcut', 'collapsed']);
+
+const isSelfIdentifiedReference = (node: PositionedLinkLikeNode): boolean =>
+  node.type === 'linkReference'
+  && SELF_IDENTIFIED_REFERENCE_TYPES.has(node.referenceType);
 
 const getVisibleValueBounds = (
   ctx: LintMdRuleContext,
@@ -88,7 +93,8 @@ const getChildren = (node: PositionedMarkdownNode): PositionedMarkdownNode[] => 
 
 const getBoundaryTextNode = (
   node: PositionedMarkdownNode,
-  side: 'start' | 'end'
+  side: 'start' | 'end',
+  allowTransparent: boolean
 ): PositionedTextNode | null => {
   const children = getChildren(node);
   const child = side === 'start' ? children[0] : children[children.length - 1];
@@ -99,18 +105,25 @@ const getBoundaryTextNode = (
   if (child.type === 'text') {
     return child as PositionedTextNode;
   }
-  if (TRANSPARENT_NODE_TYPES.has(child.type)) {
-    return getBoundaryTextNode(child, side);
+  if (allowTransparent && TRANSPARENT_NODE_TYPES.has(child.type)) {
+    return getBoundaryTextNode(child, side, allowTransparent);
   }
   return null;
 };
 
-const checkAndReportTextNode = (ctx: LintMdRuleContext, node: PositionedTextNode, pos: 'between' | 'start-only' | 'end-only') => {
+const checkAndReportTextNode = (
+  ctx: LintMdRuleContext,
+  node: PositionedTextNode,
+  pos: 'between' | 'start-only' | 'end-only',
+  allowTransparent: boolean
+) => {
   if (!node || node.type !== 'text') {
     return;
   }
 
-  const visibleBounds = getVisibleValueBounds(ctx, node);
+  const visibleBounds: TextRange = allowTransparent
+    ? getVisibleValueBounds(ctx, node)
+    : [0, node.value.length];
   const ranges: TextRange[] = [];
   if (pos !== 'end-only') {
     const range = getLiteralWhitespaceRange(ctx, node, 'start', visibleBounds);
@@ -143,18 +156,23 @@ const noSpaceInLink: LintMdRule = {
   },
   create: (context) => {
     const checkLink = (node: PositionedLinkLikeNode) => {
-      const startNode = getBoundaryTextNode(node, 'start');
-      const endNode = getBoundaryTextNode(node, 'end');
+      // For shortcut and collapsed references, the label text itself is the
+      // reference identifier. Trimming outer literal spaces preserves the
+      // normalized identifier, while trimming inside formatting markers would
+      // change it and break reference resolution.
+      const allowTransparent = !isSelfIdentifiedReference(node);
+      const startNode = getBoundaryTextNode(node, 'start', allowTransparent);
+      const endNode = getBoundaryTextNode(node, 'end', allowTransparent);
 
       if (startNode && startNode === endNode) {
-        checkAndReportTextNode(context, startNode, 'between');
+        checkAndReportTextNode(context, startNode, 'between', allowTransparent);
       }
       else {
         if (startNode) {
-          checkAndReportTextNode(context, startNode, 'start-only');
+          checkAndReportTextNode(context, startNode, 'start-only', allowTransparent);
         }
         if (endNode) {
-          checkAndReportTextNode(context, endNode, 'end-only');
+          checkAndReportTextNode(context, endNode, 'end-only', allowTransparent);
         }
       }
     };

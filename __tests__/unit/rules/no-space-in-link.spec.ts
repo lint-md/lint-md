@@ -76,6 +76,12 @@ describe('test no-space-in-link', () => {
     expect(lintResult.reports).toHaveLength(0);
   });
 
+  test('reports whitespace-only link content once', () => {
+    const { fixedResult, lintResult } = fixer('[   ](https://example.com)');
+    expect(fixedResult?.result).toBe('[](https://example.com)');
+    expect(lintResult.reports).toHaveLength(1);
+  });
+
   test('fixes spaces around an actual MDX expression', () => {
     const mdx = '[ {name} ](https://example.com)';
     const result = fixMdx(mdx, {

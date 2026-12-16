@@ -1,24 +1,47 @@
 import type { LintMdRule, LintMdRuleContext, PositionedMarkdownNode, PositionedTextNode, TextRange } from '../types.js';
+import {
+  TRANSPARENT_MARKERS,
+  TRANSPARENT_NODE_TYPES,
+  getNodeChildren
+} from '../utils/inline-boundary.js';
 
 type PositionedLinkLikeNode = Extract<
   PositionedMarkdownNode,
   { type: 'link' | 'linkReference' }
 >;
 
-const isHorizontalWhitespace = (character: string): boolean => character === ' ' || character === '\t';
-const TRANSPARENT_MARKERS = ['**', '__', '~~', '*', '_'];
-const TRANSPARENT_NODE_TYPES = new Set(['strong', 'emphasis', 'delete']);
 const SELF_IDENTIFIED_REFERENCE_TYPES = new Set(['shortcut', 'collapsed']);
+
+const isHorizontalWhitespace = (character: string): boolean => character === ' ' || character === '\t';
 
 const isSelfIdentifiedReference = (node: PositionedLinkLikeNode): boolean =>
   node.type === 'linkReference'
   && SELF_IDENTIFIED_REFERENCE_TYPES.has(node.referenceType);
 
+const isLiteralHorizontalWhitespace = (
+  sourceText: string,
+  start: number,
+  end: number
+): boolean => {
+  for (let index = start; index < end; index++) {
+    if (!isHorizontalWhitespace(sourceText[index])) {
+      return false;
+    }
+  }
+  return start < end;
+};
+
 const getVisibleValueBounds = (
   ctx: LintMdRuleContext,
-  node: PositionedTextNode
+  node: PositionedTextNode,
+  allowTransparent: boolean
 ): TextRange => {
   const { value } = node;
+  if (!allowTransparent) {
+    return [0, value.length];
+  }
+
+  const sourceText = ctx.sourceCode.text;
   let start = 0;
   let end = value.length;
   let stripped = true;
@@ -29,9 +52,9 @@ const getVisibleValueBounds = (
       if (
         end - start > marker.length * 2
         && value.startsWith(marker, start)
-        && value.slice(start, end).endsWith(marker)
-        && ctx.sourceCode.text.slice(...ctx.sourceCode.getTextRange(node, start, start + marker.length)) === marker
-        && ctx.sourceCode.text.slice(...ctx.sourceCode.getTextRange(node, end - marker.length, end)) === marker
+        && value.startsWith(marker, end - marker.length)
+        && sourceText.slice(...ctx.sourceCode.getTextRange(node, start, start + marker.length)) === marker
+        && sourceText.slice(...ctx.sourceCode.getTextRange(node, end - marker.length, end)) === marker
       ) {
         start += marker.length;
         end -= marker.length;
@@ -48,9 +71,9 @@ const getLiteralWhitespaceRange = (
   ctx: LintMdRuleContext,
   node: PositionedTextNode,
   side: 'start' | 'end',
-  visibleBounds: TextRange
+  [visibleStart, visibleEnd]: TextRange
 ): TextRange | null => {
-  const [visibleStart, visibleEnd] = visibleBounds;
+  const sourceText = ctx.sourceCode.text;
   let start = side === 'start' ? visibleStart : visibleEnd;
   let end = start;
 
@@ -60,12 +83,10 @@ const getLiteralWhitespaceRange = (
       break;
     }
 
-    const sourceRange = ctx.sourceCode.getTextRange(node, characterIndex, characterIndex + 1);
-    const rawCharacter = ctx.sourceCode.text.slice(sourceRange[0], sourceRange[1]);
-
+    const [rawStart, rawEnd] = ctx.sourceCode.getTextRange(node, characterIndex, characterIndex + 1);
     // Keep whitespace written as an entity or escape. Only literal spaces and
     // tabs at the visible boundary of the link should be removed.
-    if (![...rawCharacter].every(isHorizontalWhitespace)) {
+    if (!isLiteralHorizontalWhitespace(sourceText, rawStart, rawEnd)) {
       break;
     }
 
@@ -77,18 +98,7 @@ const getLiteralWhitespaceRange = (
     }
   }
 
-  if (start === end) {
-    return null;
-  }
-
-  return ctx.sourceCode.getTextRange(node, start, end);
-};
-
-const getChildren = (node: PositionedMarkdownNode): PositionedMarkdownNode[] => {
-  if ('children' in node && Array.isArray(node.children)) {
-    return node.children as PositionedMarkdownNode[];
-  }
-  return [];
+  return start === end ? null : ctx.sourceCode.getTextRange(node, start, end);
 };
 
 const getBoundaryTextNode = (
@@ -96,58 +106,21 @@ const getBoundaryTextNode = (
   side: 'start' | 'end',
   allowTransparent: boolean
 ): PositionedTextNode | null => {
-  const children = getChildren(node);
-  const child = side === 'start' ? children[0] : children[children.length - 1];
+  let current: PositionedMarkdownNode | undefined = node;
 
-  if (!child) {
-    return null;
+  while (current) {
+    const children = getNodeChildren(current);
+    const child = side === 'start' ? children[0] : children[children.length - 1];
+
+    if (child?.type === 'text') {
+      return child;
+    }
+    current = child && allowTransparent && TRANSPARENT_NODE_TYPES.has(child.type)
+      ? child
+      : undefined;
   }
-  if (child.type === 'text') {
-    return child as PositionedTextNode;
-  }
-  if (allowTransparent && TRANSPARENT_NODE_TYPES.has(child.type)) {
-    return getBoundaryTextNode(child, side, allowTransparent);
-  }
+
   return null;
-};
-
-const checkAndReportTextNode = (
-  ctx: LintMdRuleContext,
-  node: PositionedTextNode,
-  pos: 'between' | 'start-only' | 'end-only',
-  allowTransparent: boolean
-) => {
-  if (!node || node.type !== 'text') {
-    return;
-  }
-
-  const visibleBounds: TextRange = allowTransparent
-    ? getVisibleValueBounds(ctx, node)
-    : [0, node.value.length];
-  const ranges: TextRange[] = [];
-  if (pos !== 'end-only') {
-    const range = getLiteralWhitespaceRange(ctx, node, 'start', visibleBounds);
-    if (range)
-      ranges.push(range);
-  }
-  if (pos !== 'start-only') {
-    const range = getLiteralWhitespaceRange(ctx, node, 'end', visibleBounds);
-    if (range)
-      ranges.push(range);
-  }
-
-  // A whitespace-only node produces the same range from both directions.
-  const uniqueRanges = ranges.filter((range, index) =>
-    ranges.findIndex(other => other[0] === range[0] && other[1] === range[1]) === index
-  );
-
-  for (const range of uniqueRanges) {
-    ctx.report({
-      range,
-      message: '链接内容前后不能有空格，请删除链接中的前后空格',
-      fix: fixer => fixer.replaceTextRange(range, '')
-    });
-  }
 };
 
 const noSpaceInLink: LintMdRule = {
@@ -155,6 +128,14 @@ const noSpaceInLink: LintMdRule = {
     name: 'no-space-in-link'
   },
   create: (context) => {
+    const reportWhitespace = (range: TextRange) => {
+      context.report({
+        range,
+        message: '链接内容前后不能有空格，请删除链接中的前后空格',
+        fix: fixer => fixer.replaceTextRange(range, '')
+      });
+    };
+
     const checkLink = (node: PositionedLinkLikeNode) => {
       // For shortcut and collapsed references, the label text itself is the
       // reference identifier. Trimming outer literal spaces preserves the
@@ -164,16 +145,30 @@ const noSpaceInLink: LintMdRule = {
       const startNode = getBoundaryTextNode(node, 'start', allowTransparent);
       const endNode = getBoundaryTextNode(node, 'end', allowTransparent);
 
-      if (startNode && startNode === endNode) {
-        checkAndReportTextNode(context, startNode, 'between', allowTransparent);
+      let startRange: TextRange | null = null;
+      let endRange: TextRange | null = null;
+
+      if (startNode) {
+        const bounds = getVisibleValueBounds(context, startNode, allowTransparent);
+        startRange = getLiteralWhitespaceRange(context, startNode, 'start', bounds);
+        if (endNode === startNode) {
+          endRange = getLiteralWhitespaceRange(context, startNode, 'end', bounds);
+        }
       }
-      else {
-        if (startNode) {
-          checkAndReportTextNode(context, startNode, 'start-only', allowTransparent);
-        }
-        if (endNode) {
-          checkAndReportTextNode(context, endNode, 'end-only', allowTransparent);
-        }
+      if (endNode && endNode !== startNode) {
+        const bounds = getVisibleValueBounds(context, endNode, allowTransparent);
+        endRange = getLiteralWhitespaceRange(context, endNode, 'end', bounds);
+      }
+
+      if (startRange) {
+        reportWhitespace(startRange);
+      }
+      // A whitespace-only node produces the same range from both directions.
+      if (
+        endRange
+        && (!startRange || endRange[0] !== startRange[0] || endRange[1] !== startRange[1])
+      ) {
+        reportWhitespace(endRange);
       }
     };
 

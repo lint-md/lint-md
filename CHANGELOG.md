@@ -25,6 +25,7 @@
 ### Chores
 
 - Move to ESLint 10 flat config and remove the old config dependency (#341).
+- Update `@lint-md/parser` to 0.6.0.
 
 ## [2.6.1](https://github.com/lint-md/lint-md/compare/v2.6.0...v2.6.1) - 2026-11-18
 

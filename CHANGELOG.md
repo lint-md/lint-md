@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## [2.7.0](https://github.com/lint-md/lint-md/compare/v2.6.1...v2.7.0) - 2026-12-17
+
+### Features
+
+- Add the opt-in `space-around-inline-code` rule (#334).
+- Add the opt-in `no-space-around-full-width-punctuation` rule (#335).
+
+### Bug Fixes
+
+- Preserve Markdown link syntax and support reference links in `no-space-in-link` (#333).
+
+### Performance
+
+- Detect raw autolink terminators in linear time (#337).
+
+### Refactoring
+
+- Reuse inline boundary logic across spacing rules (#339).
+- Simplify link spacing checks and range handling (#340).
+
+### Chores
+
+- Move to ESLint 10 flat config and remove the old config dependency (#341).
+
 ## [2.6.1](https://github.com/lint-md/lint-md/compare/v2.6.0...v2.6.1) - 2026-11-18
 
 ### Bug Fixes

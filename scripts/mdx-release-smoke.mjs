@@ -160,7 +160,7 @@ for (const [entry, markdownError, mdxError] of [
   [mdxCjs, parserCjs.SourceMapError, parserMdxCjs.SourceMapError],
   [mdxEsm, parserEsm.SourceMapError, parserMdxEsm.SourceMapError]
 ]) {
-  assert.notEqual(markdownError, mdxError);
+  assert.equal(markdownError, mdxError);
   assert.throws(
     () => entry.lintMdx('中文ABC', {
       rules: { 'corrupt-map': [corruptMapRule, 2, {}] }
@@ -168,7 +168,7 @@ for (const [entry, markdownError, mdxError] of [
     (error) => {
       assert.equal(error.code, 'ERR_SOURCE_MAP_CONSISTENCY');
       assert.ok(error instanceof mdxError);
-      assert.ok(!(error instanceof markdownError));
+      assert.ok(error instanceof markdownError);
       return true;
     }
   );

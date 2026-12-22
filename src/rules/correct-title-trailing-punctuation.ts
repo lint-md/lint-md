@@ -32,12 +32,10 @@ const correctTitleTrailingPunctuation: LintMdRule = {
             context.report({
               loc: node.position,
               message: '标题末尾不允许出现不规范的标点符号',
-              fix: (fixer) => {
-                return fixer.replaceTextRange([
-                  lastTextNode.position.start.offset,
-                  lastTextNode.position.end.offset
-                ], val.slice(0, endPos + 1));
-              }
+              // 只删除末尾标点对应的原文，保留标题中的转义与 HTML 实体
+              fix: fixer => fixer.removeRange(
+                context.sourceCode.getTextRange(lastTextNode, endPos + 1, lastTextNode.value.length)
+              )
             });
           }
         }

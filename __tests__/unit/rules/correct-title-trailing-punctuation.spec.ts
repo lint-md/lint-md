@@ -1,4 +1,6 @@
 import { createFixer } from '../../utils/test-utils';
+import { fixMdx } from '../../../src/mdx';
+import { RULE_SEVERITY } from '../../../src/types';
 import correctTitleTrailingPunctuation from '../../../src/rules/correct-title-trailing-punctuation';
 
 const fixer = createFixer([{
@@ -64,5 +66,42 @@ describe('test correct-title-trailing-punctuation', () => {
     const { fixedResult, lintResult } = fixer(md);
     expect(lintResult.reports.length).toStrictEqual(1);
     expect(fixedResult?.result).toStrictEqual('# foo **bar** `code`');
+  });
+
+  test.each([
+    ['escapes', '# 使用 \\*args\\* 参数。', '# 使用 \\*args\\* 参数'],
+    ['an escaped hash', '# \\#:', '# \\#'],
+    ['an escaped backslash', '# 标题\\\\:', '# 标题\\\\'],
+    ['entities', '# &lt;div&gt; 标签：', '# &lt;div&gt; 标签'],
+    ['link text', '# [A &amp; B:](x)', '# [A &amp; B](x)'],
+    ['bold text', '# **A \\* B:**', '# **A \\* B**'],
+    ['text before inline code', '# A &amp; B。`code`', '# A &amp; B`code`'],
+    ['text before an image', '# A &amp; B: ![图](x)', '# A &amp; B![图](x)'],
+    ['a setext heading', 'A \\* B:\n===', 'A \\* B\n==='],
+    ['closing hashes', '# A &amp; B: #', '# A &amp; B #']
+  ])('keep the source of %s when fixing', (_name, md, expected) => {
+    const { fixedResult, lintResult } = fixer(md);
+    expect(lintResult.reports.length).toStrictEqual(1);
+    expect(fixedResult?.result).toStrictEqual(expected);
+
+    const again = fixer(expected);
+    expect(again.lintResult.reports.length).toStrictEqual(0);
+    expect(again.fixedResult?.result).toStrictEqual(expected);
+  });
+
+  test.each([
+    ['an escape', '# 标题\\.'],
+    ['a decimal entity', '# 标题&#46;'],
+    ['a hex entity', '# 标题&#x3002;']
+  ])('remove punctuation written as %s', (_name, md) => {
+    const { fixedResult, lintResult } = fixer(md);
+    expect(lintResult.reports.length).toStrictEqual(1);
+    expect(fixedResult?.result).toStrictEqual('# 标题');
+  });
+
+  test('keep escapes and entities in MDX headings', () => {
+    const md = '# {name} \\{A\\} &amp; B:';
+    const { fixedResult } = fixMdx(md, { rules: { 'correct-title-trailing-punctuation': RULE_SEVERITY.ERROR } });
+    expect(fixedResult?.result).toStrictEqual('# {name} \\{A\\} &amp; B');
   });
 });
